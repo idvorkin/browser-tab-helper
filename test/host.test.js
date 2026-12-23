@@ -123,9 +123,33 @@ test('a comment goes to the extension only for a listed origin, with its text wh
   const answer = send(good);
   const { id, ...request } = await host.nextRequest();
   assert.equal(id, 1, 'the refused ones never reached the extension');
-  assert.deepEqual(request, { type: 'comment', ...good });
+  assert.deepEqual(request, { type: 'comment', details: { action: 'add', ...good } });
   host.answer({ id, ok: true, quote: 'some text', extra: 'nope' });
   assert.deepEqual(await answer, { ok: true, quote: 'some text' });
+});
+
+test('comments: each action needs its fields, and answers with its own', async (t) => {
+  const dir = tempDir();
+  const origins = join(dir, 'origins.json');
+  writeFileSync(origins, '["https://blog.test"]');
+  const host = await startHost(t, join(dir, 'cache', 'host.sock'), origins);
+  const send = (request) => ask(host.sock, `${JSON.stringify({ type: 'comments', url: 'https://blog.test/post', ...request })}\n`).then(JSON.parse);
+  for (const [request, error] of [
+    [{}, /unknown comments action/], [{ action: 'constructor' }, /unknown comments action/], [{ action: 'publish' }, /unknown comments action/],
+    [{ action: 'add' }, /note/], [{ action: 'edit', id: '1' }, /note/], [{ action: 'edit', note: 'x' }, /id/], [{ action: 'remove' }, /id/],
+    [{ action: 'send', url: 'https://other.test/' }, /not allowed/], [{ action: 'list', url: undefined }, /url/],
+  ]) assert.match((await send(request)).error, error);
+
+  const edited = send({ action: 'edit', id: 'c1', note: 'better' });
+  const { id, details } = await host.nextRequest();
+  assert.deepEqual(details, { action: 'edit', id: 'c1', note: 'better', url: 'https://blog.test/post' });
+  host.answer({ id, ok: true, comment: 'c1', extra: 'nope' });
+  assert.deepEqual(await edited, { ok: true, id: 'c1' }, "the comment's id, not the request's number");
+
+  const listed = send({ action: 'list' });
+  const comments = [{ id: 'c1', quote: 'q', note: 'n', intent: 'note' }];
+  host.answer({ id: (await host.nextRequest()).id, ok: true, comments });
+  assert.deepEqual(await listed, { ok: true, comments });
 });
 
 test('a character split across writes arrives whole', async (t) => {
@@ -140,7 +164,7 @@ test('a character split across writes arrives whole', async (t) => {
     setTimeout(() => client.write(bytes.subarray(cut)), 30);
   });
   client.on('error', () => {});
-  assert.equal((await host.nextRequest()).note, '🎉');
+  assert.equal((await host.nextRequest()).details.note, '🎉');
   client.destroy();
 });
 

@@ -5,13 +5,14 @@
 //   (the browser starts it with the extension's origin as an argument) run as the host
 //
 // Socket contract, documented in the README: one line of JSON in, {"type":"front"}, and one line out,
-// {"title":str,"url":str,"selection":str|null} or {"error":str}, then close. `place` and `comment` are there too.
+// {"title":str,"url":str,"selection":str|null} or {"error":str}, then close. `place`, `comment` and `comments` are there too.
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { COMMENT_ACTIONS, noAnswer } from '../src/lib/comments.js';
 import { isEntryPoint, requireMacOS } from './entry.js';
 
 export const HOST_NAME = 'browser_tab_helper';
@@ -96,7 +97,7 @@ export function frameReader(onMessage) {
   };
 }
 
-const REQUESTS = ['front', 'place', 'comment'];
+const REQUESTS = ['front', 'place', 'comment', 'comments'];
 
 export function commentOriginsPath(env = process.env, platform = process.platform) {
   if (env.BROWSER_TAB_HELPER_COMMENT_ORIGINS) return env.BROWSER_TAB_HELPER_COMMENT_ORIGINS;
@@ -118,9 +119,13 @@ function commentOrigins() {
   return origins;
 }
 
-/** What is wrong with a comment request, or null. */
-function commentProblem({ note, quote, url }) {
-  if (typeof note !== 'string' || note.trim() === '') return 'a comment needs a note';
+/** What is wrong with a comments request, or null. `comment` is add. */
+function commentProblem({ action, id, note, quote, url }) {
+  if (!Object.hasOwn(COMMENT_ACTIONS, action)) return `unknown comments action: ${action}`;
+  for (const [name, value] of Object.entries({ id, note })) {
+    if (!COMMENT_ACTIONS[action].needs.includes(name)) continue;
+    if (typeof value !== 'string' || value.trim() === '') return `${action} needs ${name === 'id' ? "a comment's id" : 'a note'}`;
+  }
   if (quote !== undefined && (typeof quote !== 'string' || quote.trim() === '')) return 'the quote is not text';
   if (typeof url !== 'string' || !URL.canParse(url)) return 'a comment needs the url of the page it is for';
   try {
@@ -133,6 +138,11 @@ function commentProblem({ note, quote, url }) {
 function answerLine(reply, type = 'front') {
   if (type === 'comment' && reply.error === undefined) {
     return `${JSON.stringify(reply.ok ? { ok: true, quote: reply.quote ?? '' } : { error: 'the comment was not saved' })}\n`;
+  }
+  if (type === 'comments' && reply.error === undefined) {
+    const { ok, quote, comments, count, messages } = reply;
+    // The extension's own number for this request is `id` on the wire, so a comment's comes as `comment`.
+    return `${JSON.stringify(ok ? { ok, id: reply.comment, quote, comments, count, messages } : { error: 'the page gave no answer' })}\n`;
   }
   const answer = reply.error !== undefined
     ? { error: String(reply.error) }
@@ -193,17 +203,22 @@ function runHost(path = socketPath()) {
         reply(socket, answerLine({ error: `unknown request type: ${request?.type}` }));
         return;
       }
-      const problem = request.type === 'comment' ? commentProblem(request) : null;
+      const isComments = request.type === 'comment' || request.type === 'comments';
+      if (request.type === 'comment') request.action = 'add';
+      const problem = isComments ? commentProblem(request) : null;
       if (problem) {
         reply(socket, answerLine({ error: problem }));
         return;
       }
-      const details = request.type === 'comment' ? { note: request.note, quote: request.quote, url: request.url } : {};
+      const { action, note, quote, url } = request;
+      const details = isComments ? { details: { action, id: request.id, note, quote, url } } : {};
+      // A little longer than the extension waits, so its own answer comes first.
+      const wait = isComments ? COMMENT_ACTIONS[action].ms + 500 : ANSWER_TIMEOUT_MS;
       const id = nextId++;
       const timer = setTimeout(() => {
         pending.delete(id);
-        reply(socket, answerLine({ error: 'the extension did not answer' }));
-      }, ANSWER_TIMEOUT_MS);
+        reply(socket, answerLine({ error: isComments ? noAnswer(action) : 'the extension did not answer' }));
+      }, wait);
       pending.set(id, { socket, timer, type: request.type });
       process.stdout.write(encodeFrame({ type: request.type, id, ...details }));
     });

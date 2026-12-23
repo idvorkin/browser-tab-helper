@@ -8,6 +8,7 @@ export const WATCHED_FILES = [
   'src/data/aliases.js',
   'src/data/kinds.js',
   'src/lib/card.js',
+  'src/lib/comments.js',
   'src/lib/controls.js',
   'src/lib/duplicates.js',
   'src/lib/kinds.js',

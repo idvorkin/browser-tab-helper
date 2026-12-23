@@ -177,9 +177,23 @@ export class Browser {
 
 // ---- Local pages ----
 
+/** What reached the stand-in for the service a page sends its comments to. */
+const sentComments = [];
+
 function startPages() {
   const server = http.createServer((req, res) => {
-    const { pathname } = new URL(req.url, 'http://x');
+    const { pathname, search } = new URL(req.url, 'http://x');
+    if (pathname === '/service') {
+      let posted = '';
+      req.on('data', (chunk) => { posted += chunk; });
+      req.on('end', () => {
+        sentComments.push(JSON.parse(posted));
+        if (search === '?silent') return;
+        res.writeHead(search === '?broken' ? 503 : 200);
+        res.end();
+      });
+      return;
+    }
     const headers = { 'content-type': 'text/html' };
     let body = `<!doctype html><title>Page ${pathname}</title><p id=text>Some selectable text on ${pathname}</p>`;
     if (pathname.startsWith('/csp')) headers['content-security-policy'] = "default-src 'none'; style-src 'none'; script-src 'none'";
@@ -196,15 +210,43 @@ function startPages() {
     }
     // The shape of a page with its own comments: the ids, the bubble, and a composer that sends on Save when ticked.
     if (pathname.startsWith('/comments')) {
-      body = `<!doctype html><title>Comments</title><style>body{margin:0}p{margin:0;height:40px}</style>
+      body = `<!doctype html><meta charset=utf-8><title>Comments</title><style>body{margin:0}p{margin:0;height:40px}</style>
         <p id=one>The first <b>bold</b> words</p><p id=two>Twice said</p><p>Twice said</p><p id=typed></p>
-        <button id=blog-annot-btn style="display:none">Comment</button><div id=blog-annot-pill><span id=blog-annot-count>Review (0)</span></div>
+        <button id=blog-annot-btn style="display:none">Comment</button><div id=blog-annot-pill><span id=blog-annot-count>Review (0)</span><span id=blog-annot-larry-dot></span><button id=blog-annot-send>Send to Larry</button></div>
         <div id=blog-annot-modal style="display:none"><div id=blog-annot-card></div></div>
         <script>
           window.saved = []; window.sent = 0;
           const $ = (id) => document.getElementById(id);
+          const kept = () => JSON.parse(localStorage.getItem('blogAnnotateBuffer') ?? '[]');
+          const keep = (list) => localStorage.setItem('blogAnnotateBuffer', JSON.stringify(list));
+          keep([]);
+          const deliver = () => fetch('/service' + location.search, { method: 'POST', body: JSON.stringify(kept()) }).then((r) => { if (!r.ok) throw new Error('returned ' + r.status); });
+          $('blog-annot-send').onclick = () => {
+            $('blog-annot-send').textContent = 'Sending…';
+            deliver().then(() => { keep([]); $('blog-annot-send').textContent = 'Sent ✓'; }, (error) => {
+              $('blog-annot-send').textContent = 'Send to Larry';
+              $('blog-annot-card').innerHTML = '<button id=blog-annot-close></button><div id=blog-annot-note></div>';
+              $('blog-annot-close').onclick = close;
+              $('blog-annot-note').textContent = 'Send failed (' + error.message + ')';
+              $('blog-annot-modal').style.display = 'flex';
+            });
+          };
           let live = false, quote = '';
           window.blogAnnotate = { enabled: () => live, set: (on) => { live = on; } };
+          if (location.pathname === '/comments-new') {
+            let next = 1;
+            const change = (id, f) => { keep(kept().flatMap((c) => (c.ts === id ? f(c) : [c]))); };
+            window.blogAnnotate.comments = {
+              version: 1,
+              list: () => kept().map((c) => ({ id: c.ts, quote: c.quote, note: c.comment, intent: c.intent })),
+              add: ({ quote, note }) => { keep([...kept(), { ts: 'n' + next++, quote, comment: note, intent: 'note' }]); window.viaApi = (window.viaApi ?? 0) + 1; return {}; },
+              edit: (id, { note }) => change(id, (c) => [{ ...c, comment: note }]),
+              remove: (id) => change(id, () => []),
+              show: (id) => { window.shown = id; },
+              send: () => { const count = kept().length; return deliver().then(() => { keep([]); return { ok: true, count }; }, (error) => ({ error: error.message })); },
+              chat: async () => ({ messages: [{ author: 'larry', time: 1, text: 'Got <b>it</b>' }] }),
+            };
+          }
           const close = () => { $('blog-annot-modal').style.display = 'none'; $('blog-annot-card').innerHTML = ''; };
           document.addEventListener('mouseup', () => setTimeout(() => {
             quote = getSelection().toString();
@@ -219,6 +261,7 @@ function startPages() {
             $('blog-annot-save').onclick = () => {
               if ($('blog-annot-tochat').checked) window.sent += 1;
               window.saved.push({ quote, note: $('blog-annot-text').value });
+              keep([...kept(), { ts: 'c' + window.saved.length, quote, comment: $('blog-annot-text').value, intent: 'note' }]);
               $('blog-annot-count').textContent = 'Review (' + window.saved.length + ')';
               close(); getSelection().removeAllRanges();
             };
@@ -1063,7 +1106,73 @@ async function main() {
     ok(/no comments/.test(JSON.parse(line).error), line);
   });
 
-  await check('R7 the contract: anything but front, place or comment is refused', async () => {
+  const commentsPage = async (path) => {
+    const tab = await open(path);
+    const session = await browser.page(`${base}${path}`);
+    await browser.send('Page.bringToFront', {}, session);
+    await until('load', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
+    const ask = async (action, request = {}) => JSON.parse((await askSocket(sock, `${JSON.stringify({ type: 'comments', action, url: `${base}${path}`, ...request })}\n`)).line);
+    return { ask, evalIn: (code) => browser.evalIn(session, code) };
+  };
+
+  await check('R7 comments: a page with its own way in: add, list, edit, show, remove, chat, and send once', async () => {
+    const { ask: act, evalIn } = await commentsPage('/comments-new');
+    sentComments.length = 0;
+    const note = '<img src=x onerror="window.ran=1">';
+    equal(await act('list'), { ok: true, comments: [] });
+    ok(/no comments to send/.test((await act('send')).error), 'nothing to send');
+    equal(await act('add', { note, quote: 'first bold words' }), { ok: true, id: 'n1', quote: 'first bold words' });
+    await evalIn("getSelection().selectAllChildren(document.getElementById('two'))");
+    const twice = await act('add', { note: 'the first of two' });
+    equal([twice.ok, twice.quote, await evalIn('window.viaApi')], [true, 'Twice said', 1], 'a passage there twice goes through the composer');
+    equal((await act('edit', { id: 'n1', note: 'better' })), { ok: true, id: 'n1' });
+    equal(await act('show', { id: 'n1' }), { ok: true, id: 'n1' });
+    equal(await evalIn('window.shown'), 'n1');
+    equal(await act('remove', { id: twice.id }), { ok: true, id: twice.id });
+    ok(/no comment with that id/.test((await act('remove', { id: twice.id })).error), 'gone');
+    equal(await act('list'), { ok: true, comments: [{ id: 'n1', intent: 'note', note: 'better', quote: 'first bold words' }] });
+    equal(await act('chat'), { ok: true, messages: [{ author: 'larry', text: 'Got <b>it</b>', time: 1 }] });
+    equal(sentComments.length, 0, 'nothing sent before send');
+    equal(await act('send'), { ok: true, count: 1 });
+    equal(sentComments.map((list) => list.map((c) => c.comment)), [['better']], 'sent once');
+    equal(await evalIn('window.ran ?? null'), null);
+  });
+
+  await check('R7 comments: an older page: list, add and send by its buttons, the rest refused', async () => {
+    const { ask: act, evalIn } = await commentsPage('/comments?older');
+    sentComments.length = 0;
+    equal((await act('add', { note: 'one', quote: 'first' })).ok, true);
+    const [comment, ...more] = (await act('list')).comments;
+    equal([comment.quote, comment.note, more.length], ['first', 'one', 0]);
+    for (const action of ['edit', 'remove', 'show', 'chat']) ok(/too old/.test((await act(action, { id: comment.id, note: 'x' })).error), action);
+    equal([sentComments.length, await evalIn('window.sent')], [0, 0], 'nothing sent before send');
+    equal(await act('send'), { ok: true, count: 1 });
+    equal(sentComments.length, 1, 'sent once');
+    await act('add', { note: 'two', quote: 'first' });
+    await evalIn("document.getElementById('blog-annot-pill').insertAdjacentHTML('beforeend', '<button id=blog-annot-connect></button>')");
+    ok(/too old/.test((await act('send')).error), 'not where the page might ask or use another service');
+    equal(sentComments.length, 1);
+  });
+
+  await check('R7 comments: an older page that would send an earlier comment is not switched on', async () => {
+    const { ask: act, evalIn } = await commentsPage('/comments?waiting');
+    await evalIn("localStorage.setItem('blogAnnotateBuffer', JSON.stringify([{ ts: 'c0', quote: 'q', comment: 'earlier', toChat: true }]))");
+    ok(/waiting to be sent/.test((await act('add', { note: 'x', quote: 'first' })).error), 'refused');
+    equal(await evalIn('window.blogAnnotate.enabled()'), false);
+  });
+
+  await check('R7 comments: a failed send says why and keeps them; a silent one is unknown and sent once', async () => {
+    for (const [path, error] of [['/comments?broken', /returned 503/], ['/comments-new?broken', /returned 503/], ['/comments-new?silent', /^outcome unknown/]]) {
+      const { ask: act } = await commentsPage(path);
+      await act('add', { note: 'x', quote: 'first bold' });
+      sentComments.length = 0;
+      const answer = await act('send');
+      ok(error.test(answer.error), `${path}: ${JSON.stringify(answer)}`);
+      equal([sentComments.length, (await act('list')).comments.length], [1, 1], path);
+    }
+  });
+
+  await check('R7 the contract: anything but front, place or comments is refused', async () => {
     ok(JSON.parse((await askSocket(sock, '{"type":"tabs"}\n')).line).error, 'an error');
   });
 

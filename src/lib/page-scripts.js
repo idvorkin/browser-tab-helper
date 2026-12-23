@@ -116,16 +116,17 @@ export function readPlace() {
 }
 
 /**
- * R7: saves `note` on this page through its own comment composer, and sends it nowhere. Runs in the page's world, for
- * window.blogAnnotate. Answers { ok: true, quote } or { error }.
- * ponytail: it finds the composer by the element ids the page uses, so renaming them there breaks this with an error. A
- * way in on window.blogAnnotate would fix that.
+ * R7: one action on this page's own comments (src/lib/comments.js names them). Runs in the page's world, for
+ * window.blogAnnotate. Answers { ok: true, ... } or { error }. Only `send` sends anything.
+ * ponytail: on a page without window.blogAnnotate.comments it finds the buttons by the element ids the page uses, so
+ * renaming them there breaks this with an error. It can go when every page has the newer way in.
  */
-export async function addComment({ note, quote, url }) {
+export async function pageComments({ action, id, note, quote, url }) {
   const samePage = (a, b) => a.split('#')[0] === b.split('#')[0];
   if (!samePage(location.href, url)) return { error: 'another page is in front' };
   const comments = window.blogAnnotate;
   if (typeof comments?.set !== 'function') return { error: 'this page has no comments' };
+  const api = comments.comments?.version === 1 ? comments.comments : null;
   const byId = (id) => document.getElementById(id);
   const until = async (test, ms = 400) => {
     const end = performance.now() + ms;
@@ -133,7 +134,92 @@ export async function addComment({ note, quote, url }) {
     return test();
   };
   const isOpen = () => (byId('blog-annot-modal')?.style.display ?? 'none') !== 'none' && Boolean(byId('blog-annot-card')?.firstChild);
-  if (comments.enabled() && isOpen()) return { error: 'a comment or review is already open on the page' };
+  const typing = comments.enabled() && isOpen() ? { error: 'a comment or review is already open on the page' } : null;
+
+  // What the page has saved in this browser, as an older page keeps it. Read only.
+  const stored = () => {
+    try {
+      const list = JSON.parse(localStorage.getItem('blogAnnotateBuffer') ?? '[]');
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  };
+  const list = async () => {
+    if (api) return (await api.list()).map((item) => ({ id: String(item.id), quote: item.quote ?? '', note: item.note ?? '', intent: item.intent ?? 'note' }));
+    const here = byId('blog-annot-meta')?.dataset.permalink || location.pathname;
+    return stored().map((item) => ({
+      id: String(item.ts),
+      quote: item.quote ?? '',
+      note: item.comment ?? '',
+      intent: item.intent ?? 'note',
+      // The page's Send takes the comments left on other pages too, so they are listed, and marked.
+      ...(item.permalink && item.permalink !== here ? { page: item.permalink } : {}),
+    }));
+  };
+  // Turning comments on makes the page send any earlier note that was meant to go and could not.
+  const turnOn = () => {
+    if (comments.enabled()) return null;
+    if (stored().some((item) => item.toChat)) return { error: 'an earlier comment is waiting to be sent, and turning Comments on would send it. Turn them on by hand first' };
+    comments.set(true);
+    return null;
+  };
+  const NEWER = { error: 'this page is too old for that; do it by hand on the page' };
+
+  if (action === 'list') return { ok: true, comments: await list() };
+
+  if (action === 'chat') {
+    if (!api) return NEWER;
+    const off = turnOn();
+    if (off) return off;
+    const answer = await api.chat();
+    if (!Array.isArray(answer?.messages)) return { error: String(answer?.error ?? 'the page gave no messages') };
+    return { ok: true, messages: answer.messages.map(({ author, time, text }) => ({ author, time, text })) };
+  }
+
+  if (['edit', 'remove', 'show'].includes(action)) {
+    if (!api) return NEWER;
+    if (!(await list()).some((item) => item.id === id)) return { error: 'no comment with that id' };
+    const off = turnOn();
+    if (off) return off;
+    const answer = await (action === 'edit' ? api.edit(id, { note }) : api[action](id));
+    if (answer?.error) return { error: String(answer.error) };
+    const now = (await list()).find((item) => item.id === id);
+    if (action === 'remove' ? now : !now) return { error: `the page did not ${action} the comment` };
+    if (action === 'edit' && now.note !== note) return { error: 'the page did not change the comment' };
+    return { ok: true, id };
+  }
+
+  if (action === 'send') {
+    if (typing) return typing;
+    const waiting = (await list()).length;
+    if (waiting === 0) return { error: 'there are no comments to send' };
+    const off = turnOn();
+    if (off) return off;
+    if (api) {
+      const answer = await api.send();
+      if (answer?.ok) return { ok: true, count: answer.count ?? waiting };
+      return { error: String(answer?.error ?? 'outcome unknown: the page did not say whether the comments were sent') };
+    }
+    // Where the page offers Connect, its Send can ask for an address or a token, or go to another service.
+    const send = byId('blog-annot-send');
+    if (!send || byId('blog-annot-connect') || !byId('blog-annot-larry-dot')) return NEWER;
+    if (send.disabled) return { error: 'the page is already sending' };
+    send.click();
+    // The worker stops waiting long before this and says the outcome is unknown.
+    await until(() => !send.textContent.startsWith('Sending'), 60_000);
+    const problem = isOpen() ? byId('blog-annot-note')?.textContent : '';
+    if (problem) {
+      // The page opened its review to say so. Closed again, or it would block the next request.
+      byId('blog-annot-close')?.click();
+      return { error: problem };
+    }
+    const left = stored().length;
+    return left < waiting ? { ok: true, count: waiting - left } : { error: 'outcome unknown: the comments are still on the page. Look at it before sending again' };
+  }
+
+  if (action !== 'add') return { error: `unknown action: ${action}` };
+  if (typing) return typing;
 
   const OWN = '[id^=blog-annot]';
   const flat = (text) => text.replace(/\s+/g, ' ').trim();
@@ -193,7 +279,19 @@ export async function addComment({ note, quote, url }) {
     return { error: 'that is part of the comments themselves' };
   }
 
-  if (!comments.enabled()) comments.set(true);
+  const off = turnOn();
+  if (off) return off;
+
+  // The newer way in takes the text, so it cannot tell two equal passages apart; the composer can.
+  const text = range.toString();
+  if (api && rangesOf(flat(text)).length === 1) {
+    const before = (await list()).map((item) => item.id);
+    const answer = await api.add({ quote: text, note });
+    if (answer?.error) return { error: String(answer.error) };
+    const added = (await list()).find((item) => !before.includes(item.id));
+    return added ? { ok: true, quote: flat(added.quote), id: added.id } : { error: 'the page did not save the note' };
+  }
+
   const bubble = byId('blog-annot-btn');
   const saved = () => Number(/\d+/.exec(byId('blog-annot-count')?.textContent ?? '')?.[0] ?? NaN);
   const before = saved();
@@ -225,7 +323,7 @@ export async function addComment({ note, quote, url }) {
   if (field.value.trim() === '' || boxes.some((box) => box.checked)) return cancel('the note could not be written');
   save.click();
   if (saved() !== before + 1) return cancel('the page did not save the note');
-  return { ok: true, quote: quoted };
+  return { ok: true, quote: quoted, id: (await list()).at(-1)?.id };
 }
 
 /**

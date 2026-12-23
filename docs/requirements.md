@@ -134,14 +134,20 @@ Gives local tools the page in front and its selected text, without turning on th
 - A second read-only request, `place`, adds where you are on the page, for a tool following along while you talk: the
   headings above you, the element under the pointer, and the text on screen, cut when long. What is typed in a field is
   never read, only the field's label. A page that refuses scripts answers with no place.
-- A third request, `comment`, adds a note to a page that has its own comment system (`window.blogAnnotate`), so a comment
-  can be spoken instead of typed. It is the only request that changes a page.
-  - Off by default: it works only on the origins listed in a local file, which is not in this repo.
-  - The request names the page it is for. When another page is in front, nothing is added.
-  - The note goes on the text the request quotes, else the selected text, else the paragraph under the pointer.
-  - It goes through the page's own composer, so it looks, edits and deletes like a typed one. It is only saved on the page:
-    never sent anywhere, even when the page's composer would send it on Save.
-  - A comment being typed is never disturbed. The note is plain text, never markup.
+- A third family, `comments`, works a page's own comment system (`window.blogAnnotate`), so comments can be handled by
+  talking: list, add, edit, remove, show (scroll to it), send, and chat (read the replies). `comment` is a short name for
+  add. These are the only requests that change a page.
+  - Off by default: they work only on the origins listed in a local file, which is not in this repo.
+  - Every request names the page it is for. When another page is in front, nothing happens.
+  - Adding puts the note on the text the request quotes, else the selected text, else the paragraph under the pointer. It
+    looks and edits like a typed one, and is plain text, never markup.
+  - Only `send` sends. Adding never does, even when the page's composer would send on Save.
+  - `send` is never retried. When no answer comes in time, the answer says the outcome is unknown.
+  - A comment being typed is never disturbed.
+  - They use the page's own way in (`window.blogAnnotate.comments`, version 1) when it has one. On an older page, list, add
+    and send work through its buttons, and the rest say they cannot be done there. So does send where the page might ask a
+    question or fall back to another service.
+  - `node tools/comments.js` does the same from the command line, on the page in front.
 - The worker reads the selection only when asked, so no script is added to every page. Pages that refuse scripts answer with
   no selection.
 - A masked field's selection is never read: `type=password`, `autocomplete` containing `password`, or computed

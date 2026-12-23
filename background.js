@@ -1,11 +1,12 @@
 // The service worker. All browser state lives in Chrome and storage.local, because Chrome kills this at will.
 import { ALIAS_RULES } from './src/data/aliases.js';
 import { boundShortcuts, buildCard, COMMAND_ACTIONS } from './src/lib/card.js';
+import { COMMENT_ACTIONS, noAnswer } from './src/lib/comments.js';
 import { findControl, keyEvents, numberControls } from './src/lib/controls.js';
 import { compileRules, decideCard, duplicateGroups, liveMutes, MUTE_MS, redundantCount } from './src/lib/duplicates.js';
 import { buildLayout, planRestore, validateLayout } from './src/lib/layouts.js';
 import { normalizeUrl } from './src/lib/normalize.js';
-import { addComment, pageControls, readPlace, readSelection } from './src/lib/page-scripts.js';
+import { pageComments, pageControls, readPlace, readSelection } from './src/lib/page-scripts.js';
 import { isPacked, reloadDecision, reopenRecord } from './src/lib/reload.js';
 import { withDefaults } from './src/lib/settings.js';
 import { updateDocTabs } from './src/lib/titles.js';
@@ -16,7 +17,6 @@ const LIST_URL = chrome.runtime.getURL('src/page/list.html');
 const NATIVE_HOST = 'browser_tab_helper';
 const TICK_ALARM = 'tick';
 const SELECTION_TIMEOUT_MS = 500;
-const COMMENT_TIMEOUT_MS = 1500;
 const POLL_TIMEOUT_MS = 28_000;
 
 async function getSettings() {
@@ -202,24 +202,27 @@ async function frontPlace() {
 }
 
 // The host has already checked that `url` is on an origin the user allows; here it must also be the page in front.
-async function commentOnFront({ note, quote, url }) {
+async function commentsOnFront({ action = 'add', id, note, quote, url }) {
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (!tab || (tab.url ?? '').split('#')[0] !== url.split('#')[0]) return { error: 'another page is in front' };
-  const [frame] = await withTimeout(chrome.scripting.executeScript({
-    target: { tabId: tab.id }, world: 'MAIN', func: addComment, args: [{ note, quote, url }],
-  }), COMMENT_TIMEOUT_MS);
-  return frame?.result ?? { error: 'the page did not answer; look at it before trying again' };
+  const running = chrome.scripting.executeScript({
+    target: { tabId: tab.id }, world: 'MAIN', func: pageComments, args: [JSON.parse(JSON.stringify({ action, id, note, quote, url }))],
+  }).then(([frame]) => frame?.result ?? { error: noAnswer(action) });
+  // Never tried again here: the page may have done it.
+  return Promise.race([running, new Promise((done) => setTimeout(() => done({ error: noAnswer(action) }), COMMENT_ACTIONS[action].ms))]);
 }
 
 function connectHost() {
   if (hostPort) return;
   hostPort = chrome.runtime.connectNative(NATIVE_HOST);
   // An open native port also keeps this worker alive, which is what makes the answer take milliseconds.
-  hostPort.onMessage.addListener(async ({ type, id, ...details }) => {
-    const ask = { front: frontPage, place: frontPlace, comment: commentOnFront }[type];
+  hostPort.onMessage.addListener(async ({ type, id, details }) => {
+    const ask = { front: frontPage, place: frontPlace, comment: commentsOnFront, comments: commentsOnFront }[type];
     if (!ask) return;
-    const answer = await ask(details).catch((error) => ({ error: String(error) }));
-    hostPort?.postMessage({ id, ...answer });
+    const answer = await ask(details ?? {}).catch((error) => ({ error: String(error) }));
+    // `id` is this request's number, so a comment's own id travels as `comment`.
+    const { id: comment, ...rest } = answer;
+    hostPort?.postMessage({ ...rest, comment, id });
   });
   hostPort.onDisconnect.addListener(() => {
     // Reading lastError marks it handled. A host that is not installed lands here; the next tick tries again.

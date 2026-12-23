@@ -6,7 +6,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { COMMAND_ACTIONS } from '../src/lib/card.js';
 import { WATCHED_FILES } from '../src/lib/watched-files.js';
-import { addComment, pageControls, readPlace, readSelection } from '../src/lib/page-scripts.js';
+import { pageComments, pageControls, readPlace, readSelection } from '../src/lib/page-scripts.js';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const manifest = JSON.parse(readFileSync(join(ROOT, 'manifest.json'), 'utf8'));
@@ -70,7 +70,7 @@ test('the self-reload watches every extension file, the manifest included', () =
 });
 
 test('functions injected into pages name nothing from their module', () => {
-  for (const fn of [readSelection, readPlace, addComment, pageControls]) {
+  for (const fn of [readSelection, readPlace, pageComments, pageControls]) {
     assert.doesNotThrow(() => new Function(`return (${fn.toString()})`));
   }
 });
