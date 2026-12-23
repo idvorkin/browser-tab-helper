@@ -131,6 +131,9 @@ Gives local tools the page in front and its selected text, without turning on th
 - When the extension starts, the browser starts the host, which listens on a Unix socket readable by the user alone.
 - It answers one read-only request, the front tab's title, URL and selection, in a few milliseconds. The contract is in the
   [README](../README.md#the-contract).
+- A second read-only request, `place`, adds where you are on the page, for a tool following along while you talk: the
+  headings above you, the element under the pointer, and the text on screen, cut when long. What is typed in a field is
+  never read, only the field's label. A page that refuses scripts answers with no place.
 - The worker reads the selection only when asked, so no script is added to every page. Pages that refuse scripts answer with
   no selection.
 - A masked field's selection is never read: `type=password`, `autocomplete` containing `password`, or computed

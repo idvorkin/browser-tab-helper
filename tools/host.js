@@ -96,10 +96,13 @@ export function frameReader(onMessage) {
   };
 }
 
-function answerLine(reply) {
+const REQUESTS = ['front', 'place'];
+
+function answerLine(reply, type = 'front') {
   const answer = reply.error !== undefined
     ? { error: String(reply.error) }
     : { title: reply.title ?? '', url: reply.url ?? '', selection: reply.selection ?? null };
+  if (type === 'place' && !answer.error) answer.place = reply.place ?? null;
   return `${JSON.stringify(answer)}\n`;
 }
 
@@ -149,7 +152,7 @@ function runHost(path = socketPath()) {
         reply(socket, answerLine({ error: 'request is not JSON' }));
         return;
       }
-      if (request?.type !== 'front') {
+      if (!REQUESTS.includes(request?.type)) {
         reply(socket, answerLine({ error: `unknown request type: ${request?.type}` }));
         return;
       }
@@ -158,8 +161,8 @@ function runHost(path = socketPath()) {
         pending.delete(id);
         reply(socket, answerLine({ error: 'the extension did not answer' }));
       }, ANSWER_TIMEOUT_MS);
-      pending.set(id, { socket, timer });
-      process.stdout.write(encodeFrame({ type: 'front', id }));
+      pending.set(id, { socket, timer, type: request.type });
+      process.stdout.write(encodeFrame({ type: request.type, id }));
     });
   });
 
@@ -168,7 +171,7 @@ function runHost(path = socketPath()) {
     if (!waiting) return;
     pending.delete(message.id);
     clearTimeout(waiting.timer);
-    reply(waiting.socket, answerLine(message));
+    reply(waiting.socket, answerLine(message, waiting.type));
   });
 
   let socketInode = null;

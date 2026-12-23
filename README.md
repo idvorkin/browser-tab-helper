@@ -107,6 +107,16 @@ Events*. When the extension starts, the browser starts the host, which listens o
 printf '{"type":"front"}\n' | nc -U ~/Library/Caches/browser-tab-helper/host.sock
 ```
 
+`{"type":"place"}` answers the same, plus where you are on the page: `"place":{...}`, or `null` on a page that refuses
+scripts.
+
+- `headings`: `[{"level":int,"text":str}]`, the headings above the pointer, outermost first. With the pointer off the
+  page or over a large block, the headings above the top third of the window.
+- `pointed`: `{"tag","id","role","label","text"}` of the element under the pointer, or `null`.
+- `visible`: the text on screen, one piece a line, and `truncated`, true when it was cut.
+
+It reads the top frame only, and never what is typed in a field.
+
 `selection` is `null` when nothing is selected, on pages that refuse scripts (`chrome://`, canvas-drawn pages such as
 Google Docs), and when focus is in a masked field, whose selection is never read: `type=password`, `autocomplete`
 containing `password`, or computed `-webkit-text-security` other than `none`. A field masked with CSS for some other

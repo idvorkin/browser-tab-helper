@@ -5,7 +5,7 @@ import { findControl, keyEvents, numberControls } from './src/lib/controls.js';
 import { compileRules, decideCard, duplicateGroups, liveMutes, MUTE_MS, redundantCount } from './src/lib/duplicates.js';
 import { buildLayout, planRestore, validateLayout } from './src/lib/layouts.js';
 import { normalizeUrl } from './src/lib/normalize.js';
-import { pageControls, readSelection } from './src/lib/page-scripts.js';
+import { pageControls, readPlace, readSelection } from './src/lib/page-scripts.js';
 import { isPacked, reloadDecision, reopenRecord } from './src/lib/reload.js';
 import { withDefaults } from './src/lib/settings.js';
 import { updateDocTabs } from './src/lib/titles.js';
@@ -182,13 +182,32 @@ async function frontPage() {
   return { title: tab.title ?? '', url: tab.url ?? '', selection: await selectionIn(tab.id) };
 }
 
+// Where he is on the page, for a tool following along; null on a page that refuses scripts.
+async function placeIn(tabId) {
+  try {
+    const [frame] = await withTimeout(
+      chrome.scripting.executeScript({ target: { tabId }, func: readPlace }), SELECTION_TIMEOUT_MS);
+    return frame?.result ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function frontPlace() {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!tab) return { error: 'no front tab' };
+  const [selection, place] = await Promise.all([selectionIn(tab.id), placeIn(tab.id)]);
+  return { title: tab.title ?? '', url: tab.url ?? '', selection, place };
+}
+
 function connectHost() {
   if (hostPort) return;
   hostPort = chrome.runtime.connectNative(NATIVE_HOST);
   // An open native port also keeps this worker alive, which is what makes the answer take milliseconds.
   hostPort.onMessage.addListener(async ({ type, id }) => {
-    if (type !== 'front') return;
-    const answer = await frontPage().catch((error) => ({ error: String(error) }));
+    const ask = { front: frontPage, place: frontPlace }[type];
+    if (!ask) return;
+    const answer = await ask().catch((error) => ({ error: String(error) }));
     hostPort?.postMessage({ id, ...answer });
   });
   hostPort.onDisconnect.addListener(() => {

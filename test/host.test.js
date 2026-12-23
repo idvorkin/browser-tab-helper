@@ -81,6 +81,26 @@ test('no selection is null, and only the contract fields go out', async (t) => {
   assert.deepEqual(JSON.parse(await answer), { title: 'T', url: 'chrome://settings/', selection: null });
 });
 
+test('a place request reaches the extension as one, and a front answer never carries a place', async (t) => {
+  const host = await startHost(t);
+  const place = { headings: [{ level: 1, text: 'Top' }], pointed: null, visible: 'Top', truncated: false };
+  for (const [type, expected] of [['place', { place }], ['front', {}]]) {
+    const answer = ask(host.sock, `{"type":"${type}"}\n`);
+    const request = await host.nextRequest();
+    assert.equal(request.type, type);
+    host.answer({ id: request.id, title: 'T', url: 'https://a.test/', selection: null, place });
+    assert.deepEqual(JSON.parse(await answer), { title: 'T', url: 'https://a.test/', selection: null, ...expected });
+  }
+});
+
+test('a page that refuses scripts has a null place', async (t) => {
+  const host = await startHost(t);
+  const answer = ask(host.sock, '{"type":"place"}\n');
+  const { id } = await host.nextRequest();
+  host.answer({ id, title: 'T', url: 'chrome://settings/', selection: null });
+  assert.equal(JSON.parse(await answer).place, null);
+});
+
 test('an extension error comes back as {"error":str}', async (t) => {
   const host = await startHost(t);
   const answer = ask(host.sock, '{"type":"front"}\n');

@@ -187,6 +187,13 @@ function startPages() {
       body = `<!doctype html><title>Login</title><input id=pw type=password value=hunter2><input id=name value="plain words"><p id=text>public text</p>
         <input id=auto autocomplete="current-password" value="autopw"><input id=css style="-webkit-text-security: disc" value="csspw">`;
     }
+    if (pathname.startsWith('/place')) {
+      body = `<!doctype html><title>Place</title><style>body{margin:0}section{height:300px}</style>
+        <h1>Guide</h1><section><h2>Setup</h2><p>first words</p></section>
+        <section><h2>Calls</h2><h3>Speak</h3><button id=go aria-label="Start the call" style="position:absolute;left:20px;top:420px">Go</button>
+        <input id=pw type=password value=hunter2><input id=typed value="typed words" placeholder="Your name"></section>
+        <div style="height:4000px"></div><h2>Far below</h2><p>unseen words</p>`;
+    }
     // Hangs for good once loaded, as a stuck page does: script injection and CDP input then never answer.
     if (pathname.startsWith('/hang')) {
       body = '<!doctype html><title>Hung</title><input id=f autofocus><script>setTimeout(() => { for (;;); }, 300)</script>';
@@ -955,7 +962,35 @@ async function main() {
     await inWorker(`await chrome.tabs.remove(${tab})`);
   });
 
-  await check('R7 the contract: anything but front is refused', async () => {
+  await check('R7 place: the headings above the pointer, what it is on, and only the text on screen', async () => {
+    const tab = await open('/place');
+    const session = await browser.page(`${base}/place`);
+    await browser.send('Page.bringToFront', {}, session);
+    await until('load', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
+    const placeNow = async () => JSON.parse((await askSocket(sock, '{"type":"place"}\n')).line).place;
+    let nudge = 0;
+    const place = await until('the pointer on the button', async () => {
+      nudge = 1 - nudge;
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 30 + nudge, y: 430 }, session);
+      const now = await placeNow();
+      return now?.pointed?.id === 'go' && now;
+    });
+    equal(place.headings, [{ level: 1, text: 'Guide' }, { level: 2, text: 'Calls' }, { level: 3, text: 'Speak' }]);
+    equal(place.pointed, { id: 'go', label: 'Start the call', role: null, tag: 'button', text: 'Go' });
+    ok(place.visible.includes('first words'), 'the text on screen');
+    ok(!place.visible.includes('unseen words'), 'nothing below the fold');
+    equal(place.truncated, false);
+    for (const secret of ['hunter2', 'typed words']) ok(!JSON.stringify(place).includes(secret), `never ${secret}`);
+  });
+
+  await check('R7 place: a page that refuses scripts has none', async () => {
+    const tab = await inWorker("return (await chrome.tabs.create({url: 'chrome://version/', active: true})).id");
+    await sleep(300);
+    equal(JSON.parse((await askSocket(sock, '{"type":"place"}\n')).line).place, null);
+    await inWorker(`await chrome.tabs.remove(${tab})`);
+  });
+
+  await check('R7 the contract: anything but front or place is refused', async () => {
     ok(JSON.parse((await askSocket(sock, '{"type":"tabs"}\n')).line).error, 'an error');
   });
 
