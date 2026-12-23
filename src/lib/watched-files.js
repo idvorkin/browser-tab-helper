@@ -15,6 +15,7 @@ export const WATCHED_FILES = [
   'src/lib/normalize.js',
   'src/lib/page-scripts.js',
   'src/lib/reload.js',
+  'src/lib/restore.js',
   'src/lib/sections.js',
   'src/lib/settings.js',
   'src/lib/titles.js',

@@ -7,6 +7,7 @@ import { buildLayout, planRestore, validateLayout } from './src/lib/layouts.js';
 import { normalizeUrl } from './src/lib/normalize.js';
 import { pageControls, readSelection } from './src/lib/page-scripts.js';
 import { isPacked, reloadDecision, reopenRecord } from './src/lib/reload.js';
+import { restoreWindows } from './src/lib/restore.js';
 import { withDefaults } from './src/lib/settings.js';
 import { updateDocTabs } from './src/lib/titles.js';
 import { WATCHED_FILES } from './src/lib/watched-files.js';
@@ -200,57 +201,11 @@ function connectHost() {
 
 // ---- R5: restoring a layout ----
 
-async function placeTab(windowId, planned) {
-  let id = planned.tabId;
-  if (id !== null) {
-    await chrome.tabs.move(id, { windowId, index: -1 });
-  } else {
-    ({ id } = await chrome.tabs.create({ windowId, url: planned.url, active: false }));
-  }
-  await chrome.tabs.update(id, { pinned: planned.pinned });
-  return id;
-}
-
 async function restoreLayout(layout) {
   const errors = validateLayout(layout);
   if (errors.length) return { errors };
   const { windows, skipped } = planRestore(layout, await chrome.tabs.query({}));
-  let opened = 0;
-  let moved = 0;
-  const count = (planned) => {
-    if (planned.tabId === null) opened += 1;
-    else moved += 1;
-  };
-
-  for (const { items } of windows) {
-    const first = items[0].kind === 'tab' ? items[0] : items[0].tabs[0];
-    const created = await chrome.windows.create(first.tabId !== null
-      ? { tabId: first.tabId, focused: false }
-      : { url: first.url, focused: false });
-    const windowId = created.id;
-    const placeFirst = async (planned) => {
-      if (planned !== first) return placeTab(windowId, planned);
-      const id = created.tabs[0].id;
-      await chrome.tabs.update(id, { pinned: planned.pinned });
-      return id;
-    };
-
-    for (const item of items) {
-      if (item.kind === 'tab') {
-        count(item);
-        await placeFirst(item);
-      } else {
-        const tabIds = [];
-        for (const planned of item.tabs) {
-          count(planned);
-          tabIds.push(await placeFirst(planned));
-        }
-        const groupId = await chrome.tabs.group({ tabIds, createProperties: { windowId } });
-        await chrome.tabGroups.update(groupId, { title: item.title, color: item.color, collapsed: item.collapsed });
-      }
-    }
-  }
-  return { errors: [], skipped, windows: windows.length, opened, moved };
+  return { errors: [], skipped, ...(await restoreWindows(windows, chrome)) };
 }
 
 async function currentLayout() {
