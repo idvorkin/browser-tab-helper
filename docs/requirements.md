@@ -134,6 +134,14 @@ Gives local tools the page in front and its selected text, without turning on th
 - A second read-only request, `place`, adds where you are on the page, for a tool following along while you talk: the
   headings above you, the element under the pointer, and the text on screen, cut when long. What is typed in a field is
   never read, only the field's label. A page that refuses scripts answers with no place.
+- A third request, `comment`, adds a note to a page that has its own comment system (`window.blogAnnotate`), so a comment
+  can be spoken instead of typed. It is the only request that changes a page.
+  - Off by default: it works only on the origins listed in a local file, which is not in this repo.
+  - The request names the page it is for. When another page is in front, nothing is added.
+  - The note goes on the text the request quotes, else the selected text, else the paragraph under the pointer.
+  - It goes through the page's own composer, so it looks, edits and deletes like a typed one. It is only saved on the page:
+    never sent anywhere, even when the page's composer would send it on Save.
+  - A comment being typed is never disturbed. The note is plain text, never markup.
 - The worker reads the selection only when asked, so no script is added to every page. Pages that refuse scripts answer with
   no selection.
 - A masked field's selection is never read: `type=password`, `autocomplete` containing `password`, or computed

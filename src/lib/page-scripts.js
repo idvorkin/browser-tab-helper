@@ -116,6 +116,119 @@ export function readPlace() {
 }
 
 /**
+ * R7: saves `note` on this page through its own comment composer, and sends it nowhere. Runs in the page's world, for
+ * window.blogAnnotate. Answers { ok: true, quote } or { error }.
+ * ponytail: it finds the composer by the element ids the page uses, so renaming them there breaks this with an error. A
+ * way in on window.blogAnnotate would fix that.
+ */
+export async function addComment({ note, quote, url }) {
+  const samePage = (a, b) => a.split('#')[0] === b.split('#')[0];
+  if (!samePage(location.href, url)) return { error: 'another page is in front' };
+  const comments = window.blogAnnotate;
+  if (typeof comments?.set !== 'function') return { error: 'this page has no comments' };
+  const byId = (id) => document.getElementById(id);
+  const until = async (test, ms = 400) => {
+    const end = performance.now() + ms;
+    while (!test() && performance.now() < end) await new Promise((done) => setTimeout(done, 10));
+    return test();
+  };
+  const isOpen = () => (byId('blog-annot-modal')?.style.display ?? 'none') !== 'none' && Boolean(byId('blog-annot-card')?.firstChild);
+  if (comments.enabled() && isOpen()) return { error: 'a comment or review is already open on the page' };
+
+  const OWN = '[id^=blog-annot]';
+  const flat = (text) => text.replace(/\s+/g, ' ').trim();
+  const onScreen = (range) => {
+    const box = range.getBoundingClientRect();
+    return box.bottom > 0 && box.top < innerHeight;
+  };
+
+  // Every place the quote appears in the text shown, ignoring differences in white space.
+  const rangesOf = (wanted) => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) => (node.parentElement.closest(`script,style,noscript,textarea,${OWN}`)
+        || !node.parentElement.checkVisibility() ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    });
+    let text = '';
+    const at = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      for (let i = 0; i < node.data.length; i += 1) {
+        const space = /\s/.test(node.data[i]);
+        if (space && (text === '' || text.endsWith(' '))) continue;
+        text += space ? ' ' : node.data[i];
+        at.push([node, i]);
+      }
+    }
+    const found = [];
+    for (let i = text.indexOf(wanted); i >= 0; i = text.indexOf(wanted, i + wanted.length)) {
+      const range = document.createRange();
+      range.setStart(...at[i]);
+      const [last, offset] = at[i + wanted.length - 1];
+      range.setEnd(last, offset + 1);
+      found.push(range);
+    }
+    return found;
+  };
+
+  const selection = getSelection();
+  let range;
+  if (quote) {
+    const all = rangesOf(flat(quote));
+    if (all.length === 0) return { error: 'the quoted text is not on the page' };
+    const seen = all.filter(onScreen);
+    const candidates = seen.length > 0 ? seen : all;
+    if (candidates.length > 1) return { error: `the quoted text is there ${candidates.length} times; quote more of it` };
+    [range] = candidates;
+  } else if (selection.rangeCount > 0 && flat(selection.toString())) {
+    range = selection.getRangeAt(0).cloneRange();
+  } else {
+    const block = [...document.querySelectorAll(':hover')].at(-1)?.closest('p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td,th,dt,dd,figcaption');
+    if (!block || !flat(block.textContent)) return { error: 'point at a paragraph, select some text, or quote it' };
+    range = document.createRange();
+    range.selectNodeContents(block);
+    const nested = block.querySelector('ul,ol');
+    if (block.tagName === 'LI' && nested) range.setEndBefore(nested);
+  }
+  const holder = range.commonAncestorContainer;
+  if ((holder.nodeType === Node.ELEMENT_NODE ? holder : holder.parentElement).closest(OWN)) {
+    return { error: 'that is part of the comments themselves' };
+  }
+
+  if (!comments.enabled()) comments.set(true);
+  const bubble = byId('blog-annot-btn');
+  const saved = () => Number(/\d+/.exec(byId('blog-annot-count')?.textContent ?? '')?.[0] ?? NaN);
+  const before = saved();
+  if (!bubble || Number.isNaN(before)) return { error: "the page's comments are not the kind this knows" };
+
+  // As a hand would: select the text, take the bubble, write, save.
+  selection.removeAllRanges();
+  selection.addRange(range);
+  const chosen = flat(selection.toString());
+  bubble.style.display = 'none';
+  document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  if (!await until(() => bubble.style.display === 'block')) return { error: 'the page did not offer a comment there' };
+  bubble.click();
+
+  const field = byId('blog-annot-text');
+  const save = byId('blog-annot-save');
+  const quoted = flat(byId('blog-annot-card')?.querySelector('blockquote')?.textContent ?? '');
+  const cancel = (error) => {
+    byId('blog-annot-cancel')?.click();
+    return { error };
+  };
+  if (!field || !save) return cancel("the page's composer did not open");
+  // In the page's diff view the quote is mapped back to the article, so it may differ from what is shown.
+  if (quoted !== chosen && !document.getElementById('rich-diff-view')) return cancel('the page took other text than was chosen');
+  // Saving with this ticked would send the note. Unticked by script, so the page does not record it as a preference.
+  const boxes = [...byId('blog-annot-card').querySelectorAll('input[type=checkbox]')];
+  for (const box of boxes) box.checked = false;
+  field.value = note;
+  if (field.value.trim() === '' || boxes.some((box) => box.checked)) return cancel('the note could not be written');
+  save.click();
+  if (saved() !== before + 1) return cancel('the page did not save the note');
+  return { ok: true, quote: quoted };
+}
+
+/**
  * R8: this frame's text and controls.
  *   pageControls('read')             { text, controls: [{ tag, label, href }] }
  *   pageControls('locate', n)        scrolls control n into view and returns its centre in top-frame coordinates

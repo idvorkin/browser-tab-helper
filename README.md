@@ -117,6 +117,16 @@ scripts.
 
 It reads the top frame only, and never what is typed in a field.
 
+`{"type":"comment","note":str,"url":str,"quote":str}` saves a note on the page in front, when that page has its own
+comments (`window.blogAnnotate`). It answers `{"ok":true,"quote":str}`, with the text the note is on, or `{"error":str}`.
+
+- `url` is the page the note is for; the fragment does not matter. With another page in front, nothing is added.
+- `quote` is optional: without it the note goes on the selected text, else the paragraph under the pointer.
+- The note is only saved on the page, as if typed there. It is never sent anywhere.
+- It is off until you list the origins it may write to, in
+  `~/Library/Application Support/browser-tab-helper/comment-origins.json`: `["https://example.com"]`. Any local program
+  running as you can then add a note there.
+
 `selection` is `null` when nothing is selected, on pages that refuse scripts (`chrome://`, canvas-drawn pages such as
 Google Docs), and when focus is in a masked field, whose selection is never read: `type=password`, `autocomplete`
 containing `password`, or computed `-webkit-text-security` other than `none`. A field masked with CSS for some other

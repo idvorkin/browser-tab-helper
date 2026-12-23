@@ -194,6 +194,37 @@ function startPages() {
         <input id=pw type=password value=hunter2><input id=typed value="typed words" placeholder="Your name"></section>
         <div style="height:4000px"></div><h2>Far below</h2><p>unseen words</p>`;
     }
+    // The shape of a page with its own comments: the ids, the bubble, and a composer that sends on Save when ticked.
+    if (pathname.startsWith('/comments')) {
+      body = `<!doctype html><title>Comments</title><style>body{margin:0}p{margin:0;height:40px}</style>
+        <p id=one>The first <b>bold</b> words</p><p id=two>Twice said</p><p>Twice said</p><p id=typed></p>
+        <button id=blog-annot-btn style="display:none">Comment</button><div id=blog-annot-pill><span id=blog-annot-count>Review (0)</span></div>
+        <div id=blog-annot-modal style="display:none"><div id=blog-annot-card></div></div>
+        <script>
+          window.saved = []; window.sent = 0;
+          const $ = (id) => document.getElementById(id);
+          let live = false, quote = '';
+          window.blogAnnotate = { enabled: () => live, set: (on) => { live = on; } };
+          const close = () => { $('blog-annot-modal').style.display = 'none'; $('blog-annot-card').innerHTML = ''; };
+          document.addEventListener('mouseup', () => setTimeout(() => {
+            quote = getSelection().toString();
+            if (live && quote.trim()) $('blog-annot-btn').style.display = 'block';
+          }, 10));
+          $('blog-annot-btn').onclick = () => {
+            $('blog-annot-btn').style.display = 'none';
+            $('blog-annot-card').innerHTML = '<blockquote></blockquote><textarea id=blog-annot-text></textarea><input type=checkbox id=blog-annot-tochat checked><button id=blog-annot-cancel></button><button id=blog-annot-save></button>';
+            $('blog-annot-card').firstChild.textContent = quote;
+            $('blog-annot-modal').style.display = 'flex';
+            $('blog-annot-cancel').onclick = close;
+            $('blog-annot-save').onclick = () => {
+              if ($('blog-annot-tochat').checked) window.sent += 1;
+              window.saved.push({ quote, note: $('blog-annot-text').value });
+              $('blog-annot-count').textContent = 'Review (' + window.saved.length + ')';
+              close(); getSelection().removeAllRanges();
+            };
+          };
+        </script>`;
+    }
     // Hangs for good once loaded, as a stuck page does: script injection and CDP input then never answer.
     if (pathname.startsWith('/hang')) {
       body = '<!doctype html><title>Hung</title><input id=f autofocus><script>setTimeout(() => { for (;;); }, 300)</script>';
@@ -231,11 +262,12 @@ async function main() {
   const userDataDir = join(root, 'profile');
   const sock = join(root, 'host.sock');
   const logPath = join(root, 'events.jsonl');
+  const commentOrigins = join(root, 'comment-origins.json');
   const expectedId = extensionIdForPath(CHECKOUT);
   installHost({ dir: join(userDataDir, 'NativeMessagingHosts'), extensionId: expectedId });
 
   const { server, base } = await startPages();
-  const browser = await Browser.launch({ extensionDir: CHECKOUT, userDataDir, env: { BROWSER_TAB_HELPER_SOCK: sock } });
+  const browser = await Browser.launch({ extensionDir: CHECKOUT, userDataDir, env: { BROWSER_TAB_HELPER_SOCK: sock, BROWSER_TAB_HELPER_COMMENT_ORIGINS: commentOrigins } });
 
   let sw;
   const inWorker = (expression) => browser.evalIn(sw.session, `(async () => { ${expression} })()`);
@@ -990,7 +1022,48 @@ async function main() {
     await inWorker(`await chrome.tabs.remove(${tab})`);
   });
 
-  await check('R7 the contract: anything but front or place is refused', async () => {
+  await check('R7 comment: saved on the quote, the selection or the paragraph pointed at, and never sent', async () => {
+    const tab = await open('/comments');
+    const session = await browser.page(`${base}/comments`);
+    await browser.send('Page.bringToFront', {}, session);
+    await until('load', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
+    const comment = async (request) => JSON.parse((await askSocket(sock, `${JSON.stringify({ type: 'comment', url: `${base}/comments#x`, ...request })}\n`)).line);
+    const note = '<img src=x onerror="window.ran=1"> needs an example';
+
+    ok(/not allowed/.test((await comment({ note })).error), 'nowhere until an origin is listed');
+    writeFileSync(commentOrigins, JSON.stringify([base]));
+    equal(await comment({ note, quote: 'first  bold\nwords' }), { ok: true, quote: 'first bold words' }, 'quoted');
+    await browser.evalIn(session, "getSelection().selectAllChildren(document.querySelector('#one b'))");
+    equal(await comment({ note: 'selected' }), { ok: true, quote: 'bold' }, 'selected');
+    let nudge = 0;
+    await until('the pointer on the second paragraph', async () => {
+      nudge = 1 - nudge;
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 30 + nudge, y: 60 }, session);
+      return browser.evalIn(session, "document.getElementById('two').matches(':hover')");
+    });
+    equal(await comment({ note: 'pointed' }), { ok: true, quote: 'Twice said' }, 'pointed at');
+    equal(await browser.evalIn(session, 'window.saved.map((c) => c.note)'), [note, 'selected', 'pointed']);
+
+    ok(/2 times/.test((await comment({ note, quote: 'Twice said' })).error), 'an unclear quote is refused');
+    ok(/not on the page/.test((await comment({ note, quote: 'nowhere' })).error), 'a missing quote is refused');
+    ok(/another page/.test((await comment({ note, url: `${base}/front` })).error), 'another page is refused');
+    await browser.evalIn(session, "(() => { getSelection().selectAllChildren(document.getElementById('one')); document.dispatchEvent(new MouseEvent('mouseup')); })()");
+    await until('the bubble', () => browser.evalIn(session, "document.getElementById('blog-annot-btn').style.display === 'block'"));
+    await browser.evalIn(session, "(() => { document.getElementById('blog-annot-btn').click(); document.getElementById('blog-annot-text').value = 'half typed'; })()");
+    ok(/already open/.test((await comment({ note, quote: 'first' })).error), 'a comment being typed is left alone');
+    equal(await browser.evalIn(session, "document.getElementById('blog-annot-text').value"), 'half typed');
+    equal(await browser.evalIn(session, '[window.saved.length, window.sent, window.ran ?? null]'), [3, 0, null], 'saved, sent, script run');
+  });
+
+  await check('R7 comment: a page without comments says so', async () => {
+    await open('/front');
+    const session = await browser.page(`${base}/front`);
+    await browser.send('Page.bringToFront', {}, session);
+    const { line } = await askSocket(sock, `${JSON.stringify({ type: 'comment', url: `${base}/front`, note: 'x' })}\n`);
+    ok(/no comments/.test(JSON.parse(line).error), line);
+  });
+
+  await check('R7 the contract: anything but front, place or comment is refused', async () => {
     ok(JSON.parse((await askSocket(sock, '{"type":"tabs"}\n')).line).error, 'an error');
   });
 

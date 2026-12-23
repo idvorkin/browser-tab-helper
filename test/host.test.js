@@ -17,9 +17,9 @@ function tempDir() {
   return realpathSync(mkdtempSync(join(tmpdir(), 'bth-')));
 }
 
-async function startHost(t, sock = join(tempDir(), 'cache', 'host.sock')) {
+async function startHost(t, sock = join(tempDir(), 'cache', 'host.sock'), origins = join(dirname(sock), 'origins.json')) {
   const child = spawn(process.execPath, [HOST, ORIGIN], {
-    env: { ...process.env, BROWSER_TAB_HELPER_SOCK: sock },
+    env: { ...process.env, BROWSER_TAB_HELPER_SOCK: sock, BROWSER_TAB_HELPER_COMMENT_ORIGINS: origins },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   const fromHost = [];
@@ -99,6 +99,49 @@ test('a page that refuses scripts has a null place', async (t) => {
   const { id } = await host.nextRequest();
   host.answer({ id, title: 'T', url: 'chrome://settings/', selection: null });
   assert.equal(JSON.parse(await answer).place, null);
+});
+
+test('a comment goes to the extension only for a listed origin, with its text whole', async (t) => {
+  const dir = tempDir();
+  const origins = join(dir, 'origins.json');
+  const host = await startHost(t, join(dir, 'cache', 'host.sock'), origins);
+  const send = (request) => ask(host.sock, `${JSON.stringify({ type: 'comment', ...request })}\n`).then(JSON.parse);
+  const good = { note: 'Needs an example: <b>“naïve”</b> 🎉', url: 'https://blog.test/post#part', quote: 'some text' };
+
+  assert.match((await send(good)).error, /not allowed/, 'no file means nowhere');
+  writeFileSync(origins, '{"https://blog.test": true}');
+  assert.match((await send(good)).error, /not a JSON list/);
+  writeFileSync(origins, '["https://blog.test"]');
+  for (const [request, error] of [
+    [{ ...good, url: 'https://blog.test.evil.test/post' }, /not allowed/],
+    [{ ...good, url: 'http://blog.test/post' }, /not allowed/],
+    [{ ...good, url: undefined }, /url/],
+    [{ ...good, note: '  ' }, /note/],
+    [{ ...good, quote: 7 }, /quote/],
+  ]) assert.match((await send(request)).error, error);
+
+  const answer = send(good);
+  const { id, ...request } = await host.nextRequest();
+  assert.equal(id, 1, 'the refused ones never reached the extension');
+  assert.deepEqual(request, { type: 'comment', ...good });
+  host.answer({ id, ok: true, quote: 'some text', extra: 'nope' });
+  assert.deepEqual(await answer, { ok: true, quote: 'some text' });
+});
+
+test('a character split across writes arrives whole', async (t) => {
+  const dir = tempDir();
+  const origins = join(dir, 'origins.json');
+  writeFileSync(origins, '["https://blog.test"]');
+  const host = await startHost(t, join(dir, 'cache', 'host.sock'), origins);
+  const bytes = Buffer.from('{"type":"comment","note":"🎉","url":"https://blog.test/"}\n');
+  const cut = bytes.indexOf(Buffer.from('🎉')) + 2;
+  const client = net.createConnection(host.sock, () => {
+    client.write(bytes.subarray(0, cut));
+    setTimeout(() => client.write(bytes.subarray(cut)), 30);
+  });
+  client.on('error', () => {});
+  assert.equal((await host.nextRequest()).note, '🎉');
+  client.destroy();
 });
 
 test('an extension error comes back as {"error":str}', async (t) => {
