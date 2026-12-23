@@ -11,6 +11,7 @@ export const WATCHED_FILES = [
   'src/lib/comments.js',
   'src/lib/controls.js',
   'src/lib/duplicates.js',
+  'src/lib/front-window.js',
   'src/lib/kinds.js',
   'src/lib/layouts.js',
   'src/lib/normalize.js',

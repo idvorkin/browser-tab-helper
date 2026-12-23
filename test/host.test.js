@@ -84,21 +84,22 @@ test('no selection is null, and only the contract fields go out', async (t) => {
 test('a place request reaches the extension as one, and a front answer never carries a place', async (t) => {
   const host = await startHost(t);
   const place = { headings: [{ level: 1, text: 'Top' }], pointed: null, visible: 'Top', truncated: false };
-  for (const [type, expected] of [['place', { place }], ['front', {}]]) {
+  const window = { incognito: true, left: 0, top: 25, width: 1440, height: 900 };
+  for (const [type, expected] of [['place', { place, window }], ['front', {}]]) {
     const answer = ask(host.sock, `{"type":"${type}"}\n`);
     const request = await host.nextRequest();
     assert.equal(request.type, type);
-    host.answer({ id: request.id, title: 'T', url: 'https://a.test/', selection: null, place });
+    host.answer({ id: request.id, title: 'T', url: 'https://a.test/', selection: null, place, window });
     assert.deepEqual(JSON.parse(await answer), { title: 'T', url: 'https://a.test/', selection: null, ...expected });
   }
 });
 
-test('a page that refuses scripts has a null place', async (t) => {
+test('a page that refuses scripts, in an unknown window, has a null place', async (t) => {
   const host = await startHost(t);
   const answer = ask(host.sock, '{"type":"place"}\n');
   const { id } = await host.nextRequest();
   host.answer({ id, title: 'T', url: 'chrome://settings/', selection: null });
-  assert.equal(JSON.parse(await answer).place, null);
+  assert.deepEqual(JSON.parse(await answer), { title: 'T', url: 'chrome://settings/', selection: null, place: null });
 });
 
 test('a comment goes to the extension only for a listed origin, with its text whole', async (t) => {
@@ -111,6 +112,8 @@ test('a comment goes to the extension only for a listed origin, with its text wh
   assert.match((await send(good)).error, /not allowed/, 'no file means nowhere');
   writeFileSync(origins, '{"https://blog.test": true}');
   assert.match((await send(good)).error, /not a JSON list/);
+  writeFileSync(origins, 'https://blog.test');
+  assert.doesNotMatch((await send(good)).error, /blog/, 'the file is not quoted');
   writeFileSync(origins, '["https://blog.test"]');
   for (const [request, error] of [
     [{ ...good, url: 'https://blog.test.evil.test/post' }, /not allowed/],

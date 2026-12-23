@@ -220,7 +220,7 @@ function startPages() {
           const kept = () => JSON.parse(localStorage.getItem('blogAnnotateBuffer') ?? '[]');
           const keep = (list) => localStorage.setItem('blogAnnotateBuffer', JSON.stringify(list));
           keep([]);
-          const deliver = () => fetch('/service' + location.search, { method: 'POST', body: JSON.stringify(kept()) }).then((r) => { if (!r.ok) throw new Error('returned ' + r.status); });
+          const deliver = () => fetch('/service' + location.search, { method: 'POST', body: JSON.stringify(kept()) }).then((r) => { if (!r.ok) throw new Error(location.href + ' ' + document.title + ' returned ' + r.status); });
           $('blog-annot-send').onclick = () => {
             $('blog-annot-send').textContent = 'Sending…';
             deliver().then(() => { keep([]); $('blog-annot-send').textContent = 'Sent ✓'; }, (error) => {
@@ -1058,6 +1058,35 @@ async function main() {
     for (const secret of ['hunter2', 'typed words']) ok(!JSON.stringify(place).includes(secret), `never ${secret}`);
   });
 
+  await check('R7 place: says which window it is, and refuses when the tab or the window changes during the read', async () => {
+    const readPlace = async () => JSON.parse((await askSocket(sock, '{"type":"place"}\n')).line);
+    await open('/place');
+    const answer = await until('the answer', async () => {
+      const now = await readPlace();
+      return now.url === `${base}/place` && now;
+    });
+    const expected = await inWorker(`const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      const { left, top, width, height } = await chrome.windows.get(tab.windowId);
+      return { incognito: tab.incognito, left, top, width, height };`);
+    equal(answer.window, expected);
+    equal(expected.incognito, false);
+
+    // A hung page holds the read open for its whole limit, which leaves time to change what is in front.
+    for (const [what, change] of [
+      ['tab', "await chrome.tabs.create({ url: 'about:blank', active: true })"],
+      ['window', 'return (await chrome.windows.create({ url: "about:blank", focused: true })).id'],
+    ]) {
+      const hung = await open(`/hang?${what}`);
+      await sleep(700);
+      const reading = readPlace();
+      await sleep(150);
+      const extraWindow = await inWorker(change);
+      equal(await reading, { error: 'the page in front changed during the read' }, what);
+      if (extraWindow) await inWorker(`await chrome.windows.remove(${extraWindow})`);
+      await inWorker(`await chrome.tabs.remove(${hung})`);
+    }
+  });
+
   await check('R7 place: a page that refuses scripts has none', async () => {
     const tab = await inWorker("return (await chrome.tabs.create({url: 'chrome://version/', active: true})).id");
     await sleep(300);
@@ -1162,7 +1191,7 @@ async function main() {
   });
 
   await check('R7 comments: a failed send says why and keeps them; a silent one is unknown and sent once', async () => {
-    for (const [path, error] of [['/comments?broken', /returned 503/], ['/comments-new?broken', /returned 503/], ['/comments-new?silent', /^outcome unknown/]]) {
+    for (const [path, error] of [['/comments?broken', /^the page could not send the comments \(status 503\)$/], ['/comments-new?broken', /^the page could not send the comments \(status 503\)$/], ['/comments-new?silent', /^outcome unknown/]]) {
       const { ask: act } = await commentsPage(path);
       await act('add', { note: 'x', quote: 'first bold' });
       sentComments.length = 0;
@@ -1343,6 +1372,51 @@ async function main() {
   });
 
   await browser.close();
+
+  // ---- A private window, in a browser of its own: allowing the extension there reloads it ----
+
+  await check('R7 place: a private window says so, also when it comes to the front during the read', async () => {
+    const privateSock = join(root, 'h3.sock');
+    installHost({ dir: join(root, 'profile3', 'NativeMessagingHosts'), extensionId: expectedId });
+    const third = await Browser.launch({ extensionDir: CHECKOUT, userDataDir: join(root, 'profile3'), env: { BROWSER_TAB_HELPER_SOCK: privateSock } });
+    try {
+      await third.worker(expectedId);
+      await third.send('Target.createTarget', { url: 'chrome://extensions/' });
+      const settings = await third.page('chrome://extensions');
+      await until('the settings page', () => third.evalIn(settings, "typeof chrome.developerPrivate?.updateExtensionConfiguration === 'function'"));
+      // Without developer mode the reload would leave an unpacked extension disabled.
+      await third.evalIn(settings, 'chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })');
+      await third.evalIn(settings, `chrome.developerPrivate.updateExtensionConfiguration({ extensionId: '${expectedId}', incognitoAccess: true })`);
+      // The list page has the extension's APIs too, and is easier to find after the reload than its new worker.
+      const listUrl = `chrome-extension://${expectedId}/src/page/list.html`;
+      const session = await until('the extension to come back', async () => {
+        const { targetId } = await third.send('Target.createTarget', { url: listUrl });
+        const page = await third.attach(targetId, 3000);
+        await sleep(300);
+        return await third.evalIn(page, 'chrome.extension?.isAllowedIncognitoAccess?.() ?? false') && page;
+      }, 15_000);
+      const inList = (expression) => third.evalIn(session, `(async () => { ${expression} })()`);
+      const readPlace = async () => JSON.parse((await askSocket(privateSock, '{"type":"place"}\n')).line);
+
+      const hung = await inList(`return (await chrome.windows.create({ url: '${base}/hang', focused: true })).id`);
+      await sleep(700);
+      const reading = until('an answer', readPlace, 15_000);
+      await sleep(150);
+      const opened = await inList(`const w = await chrome.windows.create({ incognito: true, focused: true, url: '${base}/place' });
+        return { incognito: w.incognito, left: w.left, top: w.top, width: w.width, height: w.height };`);
+      equal(await reading, { error: 'the page in front changed during the read' });
+      equal(opened.incognito, true);
+      const answer = await until('the private page', async () => {
+        const now = await readPlace();
+        return now.url === `${base}/place` && now.place && now;
+      });
+      equal(answer.window, opened);
+      await inList(`await chrome.windows.remove(${hung})`);
+    } finally {
+      await third.close();
+    }
+  });
+
   server.close();
 
   // ---- R9, with a copy of the extension so the checkout is never edited ----

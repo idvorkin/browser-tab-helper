@@ -121,7 +121,7 @@ function commentOrigins() {
 
 /** What is wrong with a comments request, or null. `comment` is add. */
 function commentProblem({ action, id, note, quote, url }) {
-  if (!Object.hasOwn(COMMENT_ACTIONS, action)) return `unknown comments action: ${action}`;
+  if (!Object.hasOwn(COMMENT_ACTIONS, action)) return 'unknown comments action';
   for (const [name, value] of Object.entries({ id, note })) {
     if (!COMMENT_ACTIONS[action].needs.includes(name)) continue;
     if (typeof value !== 'string' || value.trim() === '') return `${action} needs ${name === 'id' ? "a comment's id" : 'a note'}`;
@@ -130,8 +130,8 @@ function commentProblem({ action, id, note, quote, url }) {
   if (typeof url !== 'string' || !URL.canParse(url)) return 'a comment needs the url of the page it is for';
   try {
     return commentOrigins().includes(new URL(url).origin) ? null : 'comments are not allowed on this site';
-  } catch (error) {
-    return `comment origins: ${error.message}`;
+  } catch {
+    return 'the comment origins file cannot be read, or is not a JSON list';
   }
 }
 
@@ -147,7 +147,10 @@ function answerLine(reply, type = 'front') {
   const answer = reply.error !== undefined
     ? { error: String(reply.error) }
     : { title: reply.title ?? '', url: reply.url ?? '', selection: reply.selection ?? null };
-  if (type === 'place' && !answer.error) answer.place = reply.place ?? null;
+  if (type === 'place' && !answer.error) {
+    answer.place = reply.place ?? null;
+    if (reply.window) answer.window = reply.window;
+  }
   return `${JSON.stringify(answer)}\n`;
 }
 

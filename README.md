@@ -108,7 +108,7 @@ printf '{"type":"front"}\n' | nc -U ~/Library/Caches/browser-tab-helper/host.soc
 ```
 
 `{"type":"place"}` answers the same, plus where you are on the page: `"place":{...}`, or `null` on a page that refuses
-scripts.
+scripts. It also says which window that page is in: `"window":{"incognito":bool,"left":int,"top":int,"width":int,"height":int}`.
 
 - `headings`: `[{"level":int,"text":str}]`, the headings above the pointer, outermost first. With the pointer off the
   page or over a large block, the headings above the top third of the window.
@@ -116,6 +116,13 @@ scripts.
 - `visible`: the text on screen, one piece a line, and `truncated`, true when it was cut.
 
 It reads the top frame only, and never what is typed in a field.
+
+- `window` is missing when any part of it could not be read. Treat that as possibly private.
+- The browser hides private windows from an extension that is not allowed in them. With one in front, the answer may be
+  about the normal window behind it, so match the bounds to the window on screen.
+- When the front tab or window changes during the read, the answer is an error.
+
+No `error` holds a page's address, title or own words. When a page refuses a comment, only an HTTP status is passed on.
 
 #### Comments on a page
 

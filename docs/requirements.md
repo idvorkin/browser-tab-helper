@@ -134,6 +134,11 @@ Gives local tools the page in front and its selected text, without turning on th
 - A second read-only request, `place`, adds where you are on the page, for a tool following along while you talk: the
   headings above you, the element under the pointer, and the text on screen, cut when long. What is typed in a field is
   never read, only the field's label. A page that refuses scripts answers with no place.
+  - It also says which window the page is in, its bounds and whether it is private, so a reader can match it to what is on
+    screen. When any of that is unknown the whole field is left out, never guessed.
+  - Title, address, window and text are always of one tab. When the front tab or window changes during the read, the answer
+    is an error.
+- No error text holds a page's address, title or own words: an error may be logged where the page may not.
 - A third family, `comments`, works a page's own comment system (`window.blogAnnotate`), so comments can be handled by
   talking: list, add, edit, remove, show (scroll to it), send, and chat (read the replies). `comment` is a short name for
   add. These are the only requests that change a page.

@@ -164,6 +164,11 @@ export async function pageComments({ action, id, note, quote, url }) {
     comments.set(true);
     return null;
   };
+  // The page's own words can name an address or a title, so only a status goes out.
+  const refusal = (what, words) => {
+    const status = /\b[45]\d\d\b/.exec(String(words ?? ''))?.[0];
+    return { error: `the page could not ${what}${status ? ` (status ${status})` : ''}` };
+  };
   const NEWER = { error: 'this page is too old for that; do it by hand on the page' };
 
   if (action === 'list') return { ok: true, comments: await list() };
@@ -173,7 +178,7 @@ export async function pageComments({ action, id, note, quote, url }) {
     const off = turnOn();
     if (off) return off;
     const answer = await api.chat();
-    if (!Array.isArray(answer?.messages)) return { error: String(answer?.error ?? 'the page gave no messages') };
+    if (!Array.isArray(answer?.messages)) return refusal('read the chat', answer?.error);
     return { ok: true, messages: answer.messages.map(({ author, time, text }) => ({ author, time, text })) };
   }
 
@@ -183,7 +188,7 @@ export async function pageComments({ action, id, note, quote, url }) {
     const off = turnOn();
     if (off) return off;
     const answer = await (action === 'edit' ? api.edit(id, { note }) : api[action](id));
-    if (answer?.error) return { error: String(answer.error) };
+    if (answer?.error) return refusal(`${action} the comment`, answer.error);
     const now = (await list()).find((item) => item.id === id);
     if (action === 'remove' ? now : !now) return { error: `the page did not ${action} the comment` };
     if (action === 'edit' && now.note !== note) return { error: 'the page did not change the comment' };
@@ -199,7 +204,7 @@ export async function pageComments({ action, id, note, quote, url }) {
     if (api) {
       const answer = await api.send();
       if (answer?.ok) return { ok: true, count: answer.count ?? waiting };
-      return { error: String(answer?.error ?? 'outcome unknown: the page did not say whether the comments were sent') };
+      return answer?.error ? refusal('send the comments', answer.error) : { error: 'outcome unknown: the page did not say whether the comments were sent' };
     }
     // Where the page offers Connect, its Send can ask for an address or a token, or go to another service.
     const send = byId('blog-annot-send');
@@ -212,13 +217,13 @@ export async function pageComments({ action, id, note, quote, url }) {
     if (problem) {
       // The page opened its review to say so. Closed again, or it would block the next request.
       byId('blog-annot-close')?.click();
-      return { error: problem };
+      return refusal('send the comments', problem);
     }
     const left = stored().length;
     return left < waiting ? { ok: true, count: waiting - left } : { error: 'outcome unknown: the comments are still on the page. Look at it before sending again' };
   }
 
-  if (action !== 'add') return { error: `unknown action: ${action}` };
+  if (action !== 'add') return { error: 'unknown action' };
   if (typing) return typing;
 
   const OWN = '[id^=blog-annot]';
@@ -287,7 +292,7 @@ export async function pageComments({ action, id, note, quote, url }) {
   if (api && rangesOf(flat(text)).length === 1) {
     const before = (await list()).map((item) => item.id);
     const answer = await api.add({ quote: text, note });
-    if (answer?.error) return { error: String(answer.error) };
+    if (answer?.error) return refusal('add the comment', answer.error);
     const added = (await list()).find((item) => !before.includes(item.id));
     return added ? { ok: true, quote: flat(added.quote), id: added.id } : { error: 'the page did not save the note' };
   }

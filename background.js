@@ -4,6 +4,7 @@ import { boundShortcuts, buildCard, COMMAND_ACTIONS } from './src/lib/card.js';
 import { COMMENT_ACTIONS, noAnswer } from './src/lib/comments.js';
 import { findControl, keyEvents, numberControls } from './src/lib/controls.js';
 import { compileRules, decideCard, duplicateGroups, liveMutes, MUTE_MS, redundantCount } from './src/lib/duplicates.js';
+import { sameFront, windowField } from './src/lib/front-window.js';
 import { buildLayout, planRestore, validateLayout } from './src/lib/layouts.js';
 import { normalizeUrl } from './src/lib/normalize.js';
 import { pageComments, pageControls, readPlace, readSelection } from './src/lib/page-scripts.js';
@@ -197,8 +198,12 @@ async function placeIn(tabId) {
 async function frontPlace() {
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (!tab) return { error: 'no front tab' };
-  const [selection, place] = await Promise.all([selectionIn(tab.id), placeIn(tab.id)]);
-  return { title: tab.title ?? '', url: tab.url ?? '', selection, place };
+  const [selection, place, win] = await Promise.all([
+    selectionIn(tab.id), placeIn(tab.id), withTimeout(chrome.windows.get(tab.windowId), SELECTION_TIMEOUT_MS).catch(() => null),
+  ]);
+  const [after] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!sameFront(tab, after)) return { error: 'the page in front changed during the read' };
+  return { title: tab.title ?? '', url: tab.url ?? '', selection, place, window: windowField(tab, win) };
 }
 
 // The host has already checked that `url` is on an origin the user allows; here it must also be the page in front.
@@ -207,7 +212,7 @@ async function commentsOnFront({ action = 'add', id, note, quote, url }) {
   if (!tab || (tab.url ?? '').split('#')[0] !== url.split('#')[0]) return { error: 'another page is in front' };
   const running = chrome.scripting.executeScript({
     target: { tabId: tab.id }, world: 'MAIN', func: pageComments, args: [JSON.parse(JSON.stringify({ action, id, note, quote, url }))],
-  }).then(([frame]) => frame?.result ?? { error: noAnswer(action) });
+  }).then(([frame]) => frame?.result ?? { error: noAnswer(action) }, () => ({ error: noAnswer(action) }));
   // Never tried again here: the page may have done it.
   return Promise.race([running, new Promise((done) => setTimeout(() => done({ error: noAnswer(action) }), COMMENT_ACTIONS[action].ms))]);
 }
@@ -219,7 +224,11 @@ function connectHost() {
   hostPort.onMessage.addListener(async ({ type, id, details }) => {
     const ask = { front: frontPage, place: frontPlace, comment: commentsOnFront, comments: commentsOnFront }[type];
     if (!ask) return;
-    const answer = await ask(details ?? {}).catch((error) => ({ error: String(error) }));
+    const answer = await ask(details ?? {}).catch((error) => {
+      // The browser's own words can quote the page's address, so they stay in this worker's console.
+      console.error(type, error);
+      return { error: 'the extension could not do that' };
+    });
     // `id` is this request's number, so a comment's own id travels as `comment`.
     const { id: comment, ...rest } = answer;
     hostPort?.postMessage({ ...rest, comment, id });
