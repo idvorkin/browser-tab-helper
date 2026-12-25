@@ -1,5 +1,6 @@
 // The service worker. All browser state lives in Chrome and storage.local, because Chrome kills this at will.
 import { ALIAS_RULES } from './src/data/aliases.js';
+import { besidePlan } from './src/lib/beside.js';
 import { boundShortcuts, buildCard, COMMAND_ACTIONS } from './src/lib/card.js';
 import { COMMENT_ACTIONS, noAnswer } from './src/lib/comments.js';
 import { findControl, keyEvents, numberControls } from './src/lib/controls.js';
@@ -155,6 +156,28 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
 chrome.tabs.onCreated.addListener(scheduleBadge);
 chrome.tabs.onRemoved.addListener(scheduleBadge);
 chrome.tabs.onReplaced.addListener(scheduleBadge);
+
+// ---- R10: links on the call page open beside it ----
+
+async function openBeside(tab) {
+  if (tab.openerTabId === undefined) return;
+  const opener = await chrome.tabs.get(tab.openerTabId).catch(() => null);
+  if (!opener || !besidePlan(tab, opener, await chrome.windows.getAll())) return;
+  // Chrome announces a clicked link's tab before it knows the address, which tells whether the page is already open.
+  for (let tries = 0; tries < 20 && !(tab?.pendingUrl || tab?.url); tries += 1) {
+    await new Promise((done) => setTimeout(done, 25));
+    tab = await chrome.tabs.get(tab.id).catch(() => null);
+    if (!tab) return;
+  }
+  const plan = besidePlan(tab, opener, await chrome.windows.getAll({ populate: true }));
+  if (!plan) return;
+  if (plan.existing === undefined) await chrome.tabs.move(tab.id, { windowId: plan.windowId, index: -1 });
+  await focusTab({ id: plan.existing ?? tab.id, windowId: plan.windowId });
+  if (plan.existing !== undefined) await chrome.tabs.remove(tab.id);
+  logEvent('beside', { url: tab.pendingUrl || tab.url, existing: plan.existing ?? null });
+}
+
+chrome.tabs.onCreated.addListener(openBeside);
 
 // ---- R7: the native host ----
 

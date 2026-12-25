@@ -4,12 +4,12 @@
 // Uses Playwright's cached Chromium or the binary in $CHROMIUM, never an installed Chrome: always --headless=new, a
 // temp profile, a mock keychain, and temp paths for the socket, host manifest and log. Pages come from a local server.
 import { spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createBridge } from '../../tools/bridge.js';
 import { isEntryPoint } from '../../tools/entry.js';
 import { extensionIdForPath, installHost } from '../../tools/host.js';
@@ -371,6 +371,24 @@ async function main() {
   })();
 
   await check('R7 the default host id is the id Chromium really gave the unpacked extension', () => equal(sw.id, expectedId));
+
+  await check('R10 a link on the call page opens in the window beside it, and a second click shows the same tab', async () => {
+    const board = join(root, 'CallLarry', 'board');
+    mkdirSync(board, { recursive: true });
+    writeFileSync(join(board, 'index.html'), `<a id="link" target="_blank" href="${base}/beside">link</a>`);
+    const page = pathToFileURL(join(board, 'index.html')).href;
+    const call = await inWorker(`return (await chrome.windows.create({url: ${JSON.stringify(page)}, left: 0, top: 0, width: 500, height: 500})).id`);
+    const right = await inWorker(`return (await chrome.windows.create({url: 'about:blank', left: 520, top: 0, width: 500, height: 500})).id`);
+    const session = await browser.page(page);
+    const click = () => browser.send('Runtime.evaluate', { expression: 'document.getElementById("link").click()', userGesture: true }, session);
+    const beside = () => inWorker(`return (await chrome.tabs.query({url: ${JSON.stringify(`${base}/beside`)}})).map((t) => ({ id: t.id, windowId: t.windowId, active: t.active }))`);
+    await click();
+    const [first] = await until('the tab on the right', async () => { const tabs = await beside(); return tabs[0]?.windowId === right && tabs[0].active && tabs; });
+    await inWorker(`await chrome.tabs.create({ windowId: ${right}, url: 'about:blank' })`);
+    await click();
+    await until('the same tab in front again', async () => { const tabs = await beside(); if (tabs.length === 1 && tabs[0].id === first.id && tabs[0].active) return true; throw new Error(JSON.stringify({ first, tabs, right, call })); });
+    await inWorker(`await chrome.windows.remove(${call}); await chrome.windows.remove(${right})`);
+  });
 
   await check('R2 a duplicate gets a card: centred, dimmed, focus in a hidden read-only input, the bound keys listed', async () => {
     const { first, second, session } = await openPair('/dup1');

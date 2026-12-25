@@ -88,6 +88,11 @@ In the **By tab group** lens, **Copy** puts a group on the clipboard as a readab
 one-group layout. **Open section** opens whatever links are on the clipboard (numbered or bulleted lists, Markdown links,
 bare URLs) as a group at the end of this window, named by the first line.
 
+## The call page's links open beside it
+
+A link on the call-larry skill's call page opens
+in the window furthest to the right, so the call page stays in view. The rule is in [`src/lib/beside.js`](src/lib/beside.js).
+
 ## The native host: the front page for other tools
 
 Gives local tools the page in front and its selected text without turning on the browser's *Allow JavaScript from Apple
