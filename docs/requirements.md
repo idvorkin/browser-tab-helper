@@ -183,3 +183,10 @@ Off unless switched on from the list page. A service worker cannot listen on a p
 - The extension reloads itself within about 30 s of any change to its files, the manifest included. It can be switched off at
   the bottom of the list page.
 - `npm test` runs every unit test with no dependencies.
+
+## R10. The call page: links open beside it
+
+- A link clicked on the call page (the call-larry skill's `CallLarry/board/index.html`) opens in the normal window furthest
+  to the right, and that window comes to the front. The call page stays in view.
+- If that window already has the page open, it shows that tab again.
+- With no second window, or only minimized, popup or private ones, the link opens as usual. No other page is affected.

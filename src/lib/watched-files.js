@@ -7,6 +7,7 @@ export const WATCHED_FILES = [
   'src/content/docs-tab.js',
   'src/data/aliases.js',
   'src/data/kinds.js',
+  'src/lib/beside.js',
   'src/lib/card.js',
   'src/lib/comments.js',
   'src/lib/controls.js',
