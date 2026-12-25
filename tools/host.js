@@ -5,13 +5,14 @@
 //   (the browser starts it with the extension's origin as an argument) run as the host
 //
 // Socket contract, documented in the README: one line of JSON in, {"type":"front"}, and one line out,
-// {"title":str,"url":str,"selection":str|null} or {"error":str}, then close.
+// {"title":str,"url":str,"selection":str|null} or {"error":str}, then close. `place`, `comment` and `comments` are there too.
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { COMMENT_ACTIONS, noAnswer } from '../src/lib/comments.js';
 import { isEntryPoint, requireMacOS } from './entry.js';
 
 export const HOST_NAME = 'browser_tab_helper';
@@ -96,10 +97,60 @@ export function frameReader(onMessage) {
   };
 }
 
-function answerLine(reply) {
+const REQUESTS = ['front', 'place', 'comment', 'comments'];
+
+export function commentOriginsPath(env = process.env, platform = process.platform) {
+  if (env.BROWSER_TAB_HELPER_COMMENT_ORIGINS) return env.BROWSER_TAB_HELPER_COMMENT_ORIGINS;
+  requireMacOS('The comment origins file', platform);
+  return join(homedir(), 'Library', 'Application Support', 'browser-tab-helper', 'comment-origins.json');
+}
+
+/** The origins a comment may go to: a JSON list, read at each request. No file means none. */
+function commentOrigins() {
+  let text;
+  try {
+    text = readFileSync(commentOriginsPath(), 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+  const origins = JSON.parse(text);
+  if (!Array.isArray(origins)) throw new Error('the comment origins file is not a JSON list');
+  return origins;
+}
+
+/** What is wrong with a comments request, or null. `comment` is add. */
+function commentProblem({ action, id, note, quote, url }) {
+  if (!Object.hasOwn(COMMENT_ACTIONS, action)) return 'unknown comments action';
+  for (const [name, value] of Object.entries({ id, note })) {
+    if (!COMMENT_ACTIONS[action].needs.includes(name)) continue;
+    if (typeof value !== 'string' || value.trim() === '') return `${action} needs ${name === 'id' ? "a comment's id" : 'a note'}`;
+  }
+  if (quote !== undefined && (typeof quote !== 'string' || quote.trim() === '')) return 'the quote is not text';
+  if (typeof url !== 'string' || !URL.canParse(url)) return 'a comment needs the url of the page it is for';
+  try {
+    return commentOrigins().includes(new URL(url).origin) ? null : 'comments are not allowed on this site';
+  } catch {
+    return 'the comment origins file cannot be read, or is not a JSON list';
+  }
+}
+
+function answerLine(reply, type = 'front') {
+  if (type === 'comment' && reply.error === undefined) {
+    return `${JSON.stringify(reply.ok ? { ok: true, quote: reply.quote ?? '' } : { error: 'the comment was not saved' })}\n`;
+  }
+  if (type === 'comments' && reply.error === undefined) {
+    const { ok, quote, comments, count, messages } = reply;
+    // The extension's own number for this request is `id` on the wire, so a comment's comes as `comment`.
+    return `${JSON.stringify(ok ? { ok, id: reply.comment, quote, comments, count, messages } : { error: 'the page gave no answer' })}\n`;
+  }
   const answer = reply.error !== undefined
     ? { error: String(reply.error) }
     : { title: reply.title ?? '', url: reply.url ?? '', selection: reply.selection ?? null };
+  if (type === 'place' && !answer.error) {
+    answer.place = reply.place ?? null;
+    if (reply.window) answer.window = reply.window;
+  }
   return `${JSON.stringify(answer)}\n`;
 }
 
@@ -123,13 +174,15 @@ function runHost(path = socketPath()) {
   };
 
   const server = net.createServer((socket) => {
+    // Whole characters, however the bytes are split: a note may hold any.
+    socket.setEncoding('utf8');
     let received = '';
     const giveUp = setTimeout(() => reply(socket, answerLine({ error: 'no request line' })), ANSWER_TIMEOUT_MS);
     socket.on('error', () => {});
     socket.on('close', () => clearTimeout(giveUp));
     socket.on('data', (chunk) => {
       if (received === null) return;
-      received += chunk.toString();
+      received += chunk;
       const end = received.indexOf('\n');
       if (end < 0) {
         if (received.length > MAX_REQUEST_BYTES) {
@@ -149,17 +202,28 @@ function runHost(path = socketPath()) {
         reply(socket, answerLine({ error: 'request is not JSON' }));
         return;
       }
-      if (request?.type !== 'front') {
+      if (!REQUESTS.includes(request?.type)) {
         reply(socket, answerLine({ error: `unknown request type: ${request?.type}` }));
         return;
       }
+      const isComments = request.type === 'comment' || request.type === 'comments';
+      if (request.type === 'comment') request.action = 'add';
+      const problem = isComments ? commentProblem(request) : null;
+      if (problem) {
+        reply(socket, answerLine({ error: problem }));
+        return;
+      }
+      const { action, note, quote, url } = request;
+      const details = isComments ? { details: { action, id: request.id, note, quote, url } } : {};
+      // A little longer than the extension waits, so its own answer comes first.
+      const wait = isComments ? COMMENT_ACTIONS[action].ms + 500 : ANSWER_TIMEOUT_MS;
       const id = nextId++;
       const timer = setTimeout(() => {
         pending.delete(id);
-        reply(socket, answerLine({ error: 'the extension did not answer' }));
-      }, ANSWER_TIMEOUT_MS);
-      pending.set(id, { socket, timer });
-      process.stdout.write(encodeFrame({ type: 'front', id }));
+        reply(socket, answerLine({ error: isComments ? noAnswer(action) : 'the extension did not answer' }));
+      }, wait);
+      pending.set(id, { socket, timer, type: request.type });
+      process.stdout.write(encodeFrame({ type: request.type, id, ...details }));
     });
   });
 
@@ -168,7 +232,7 @@ function runHost(path = socketPath()) {
     if (!waiting) return;
     pending.delete(message.id);
     clearTimeout(waiting.timer);
-    reply(waiting.socket, answerLine(message));
+    reply(waiting.socket, answerLine(message, waiting.type));
   });
 
   let socketInode = null;

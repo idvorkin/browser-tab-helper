@@ -107,6 +107,58 @@ Events*. When the extension starts, the browser starts the host, which listens o
 printf '{"type":"front"}\n' | nc -U ~/Library/Caches/browser-tab-helper/host.sock
 ```
 
+`{"type":"place"}` answers the same, plus where you are on the page: `"place":{...}`, or `null` on a page that refuses
+scripts. It also says which window that page is in: `"window":{"incognito":bool,"left":int,"top":int,"width":int,"height":int}`.
+
+- `headings`: `[{"level":int,"text":str}]`, the headings above the pointer, outermost first. With the pointer off the
+  page or over a large block, the headings above the top third of the window.
+- `pointed`: `{"tag","id","role","label","text"}` of the element under the pointer, or `null`.
+- `visible`: the text on screen, one piece a line, and `truncated`, true when it was cut.
+
+It reads the top frame only, and never what is typed in a field.
+
+- `window` is missing when any part of it could not be read. Treat that as possibly private.
+- The browser hides private windows from an extension that is not allowed in them. With one in front, the answer may be
+  about the normal window behind it, so match the bounds to the window on screen.
+- When the front tab or window changes during the read, the answer is an error.
+
+No `error` holds a page's address, title or own words. When a page refuses a comment, only an HTTP status is passed on.
+
+#### Comments on a page
+
+`{"type":"comments","action":str,"url":str,...}` works the comments of the page in front, when that page has its own
+comments (`window.blogAnnotate`). It answers `{"ok":true,...}` or `{"error":str}`.
+
+| Action | Takes | Answers with |
+| ------ | ----- | ------------ |
+| `list` | | `comments`: `[{"id","quote","note","intent"}]`, those not yet sent; `page` too when left on another page |
+| `add` | `note`, optional `quote` | `id`, and `quote`, the text it is on |
+| `edit` | `id`, `note` | `id` |
+| `remove`, `show` | `id` | `id` |
+| `send` | | `count` |
+| `chat` | | `messages`: `[{"author","time","text"}]` |
+
+- `url` is the page the request is for; the fragment does not matter. With another page in front, nothing happens.
+- Without `quote`, `add` puts the note on the selected text, else on the paragraph under the pointer.
+- **`send` is only for when the user asks to send.** It sends every comment listed, those left on other pages included.
+  Nothing else sends. It can take 30 s. An answer that starts `outcome unknown` means it may have been sent: look at the
+  page, and do not just send again.
+- `edit`, `remove`, `show` and `chat` need a page with `window.blogAnnotate.comments`, version 1. On an older page they
+  answer with an error, as `send` does where the page might ask a question or use another service.
+- `{"type":"comment","note":str,"url":str,"quote":str}` is a short name for `add`, and answers `{"ok":true,"quote":str}`.
+- All of it is off until you list the origins it may work on, in
+  `~/Library/Application Support/browser-tab-helper/comment-origins.json`: `["https://example.com"]`. Any local program
+  running as you can then change and send comments there.
+
+From the command line, on the page in front, printing JSON:
+
+```bash
+node tools/comments.js list
+node tools/comments.js add --quote "some text" "needs an example"
+node tools/comments.js edit <id> "needs two examples"      # also: remove <id>, show <id>, chat
+node tools/comments.js send                                # only when the user asks
+```
+
 `selection` is `null` when nothing is selected, on pages that refuse scripts (`chrome://`, canvas-drawn pages such as
 Google Docs), and when focus is in a masked field, whose selection is never read: `type=password`, `autocomplete`
 containing `password`, or computed `-webkit-text-security` other than `none`. A field masked with CSS for some other

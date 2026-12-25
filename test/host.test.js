@@ -17,9 +17,9 @@ function tempDir() {
   return realpathSync(mkdtempSync(join(tmpdir(), 'bth-')));
 }
 
-async function startHost(t, sock = join(tempDir(), 'cache', 'host.sock')) {
+async function startHost(t, sock = join(tempDir(), 'cache', 'host.sock'), origins = join(dirname(sock), 'origins.json')) {
   const child = spawn(process.execPath, [HOST, ORIGIN], {
-    env: { ...process.env, BROWSER_TAB_HELPER_SOCK: sock },
+    env: { ...process.env, BROWSER_TAB_HELPER_SOCK: sock, BROWSER_TAB_HELPER_COMMENT_ORIGINS: origins },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   const fromHost = [];
@@ -79,6 +79,96 @@ test('no selection is null, and only the contract fields go out', async (t) => {
   const { id } = await host.nextRequest();
   host.answer({ id, title: 'T', url: 'chrome://settings/', selection: null, extra: 'nope' });
   assert.deepEqual(JSON.parse(await answer), { title: 'T', url: 'chrome://settings/', selection: null });
+});
+
+test('a place request reaches the extension as one, and a front answer never carries a place', async (t) => {
+  const host = await startHost(t);
+  const place = { headings: [{ level: 1, text: 'Top' }], pointed: null, visible: 'Top', truncated: false };
+  const window = { incognito: true, left: 0, top: 25, width: 1440, height: 900 };
+  for (const [type, expected] of [['place', { place, window }], ['front', {}]]) {
+    const answer = ask(host.sock, `{"type":"${type}"}\n`);
+    const request = await host.nextRequest();
+    assert.equal(request.type, type);
+    host.answer({ id: request.id, title: 'T', url: 'https://a.test/', selection: null, place, window });
+    assert.deepEqual(JSON.parse(await answer), { title: 'T', url: 'https://a.test/', selection: null, ...expected });
+  }
+});
+
+test('a page that refuses scripts, in an unknown window, has a null place', async (t) => {
+  const host = await startHost(t);
+  const answer = ask(host.sock, '{"type":"place"}\n');
+  const { id } = await host.nextRequest();
+  host.answer({ id, title: 'T', url: 'chrome://settings/', selection: null });
+  assert.deepEqual(JSON.parse(await answer), { title: 'T', url: 'chrome://settings/', selection: null, place: null });
+});
+
+test('a comment goes to the extension only for a listed origin, with its text whole', async (t) => {
+  const dir = tempDir();
+  const origins = join(dir, 'origins.json');
+  const host = await startHost(t, join(dir, 'cache', 'host.sock'), origins);
+  const send = (request) => ask(host.sock, `${JSON.stringify({ type: 'comment', ...request })}\n`).then(JSON.parse);
+  const good = { note: 'Needs an example: <b>“naïve”</b> 🎉', url: 'https://blog.test/post#part', quote: 'some text' };
+
+  assert.match((await send(good)).error, /not allowed/, 'no file means nowhere');
+  writeFileSync(origins, '{"https://blog.test": true}');
+  assert.match((await send(good)).error, /not a JSON list/);
+  writeFileSync(origins, 'https://blog.test');
+  assert.doesNotMatch((await send(good)).error, /blog/, 'the file is not quoted');
+  writeFileSync(origins, '["https://blog.test"]');
+  for (const [request, error] of [
+    [{ ...good, url: 'https://blog.test.evil.test/post' }, /not allowed/],
+    [{ ...good, url: 'http://blog.test/post' }, /not allowed/],
+    [{ ...good, url: undefined }, /url/],
+    [{ ...good, note: '  ' }, /note/],
+    [{ ...good, quote: 7 }, /quote/],
+  ]) assert.match((await send(request)).error, error);
+
+  const answer = send(good);
+  const { id, ...request } = await host.nextRequest();
+  assert.equal(id, 1, 'the refused ones never reached the extension');
+  assert.deepEqual(request, { type: 'comment', details: { action: 'add', ...good } });
+  host.answer({ id, ok: true, quote: 'some text', extra: 'nope' });
+  assert.deepEqual(await answer, { ok: true, quote: 'some text' });
+});
+
+test('comments: each action needs its fields, and answers with its own', async (t) => {
+  const dir = tempDir();
+  const origins = join(dir, 'origins.json');
+  writeFileSync(origins, '["https://blog.test"]');
+  const host = await startHost(t, join(dir, 'cache', 'host.sock'), origins);
+  const send = (request) => ask(host.sock, `${JSON.stringify({ type: 'comments', url: 'https://blog.test/post', ...request })}\n`).then(JSON.parse);
+  for (const [request, error] of [
+    [{}, /unknown comments action/], [{ action: 'constructor' }, /unknown comments action/], [{ action: 'publish' }, /unknown comments action/],
+    [{ action: 'add' }, /note/], [{ action: 'edit', id: '1' }, /note/], [{ action: 'edit', note: 'x' }, /id/], [{ action: 'remove' }, /id/],
+    [{ action: 'send', url: 'https://other.test/' }, /not allowed/], [{ action: 'list', url: undefined }, /url/],
+  ]) assert.match((await send(request)).error, error);
+
+  const edited = send({ action: 'edit', id: 'c1', note: 'better' });
+  const { id, details } = await host.nextRequest();
+  assert.deepEqual(details, { action: 'edit', id: 'c1', note: 'better', url: 'https://blog.test/post' });
+  host.answer({ id, ok: true, comment: 'c1', extra: 'nope' });
+  assert.deepEqual(await edited, { ok: true, id: 'c1' }, "the comment's id, not the request's number");
+
+  const listed = send({ action: 'list' });
+  const comments = [{ id: 'c1', quote: 'q', note: 'n', intent: 'note' }];
+  host.answer({ id: (await host.nextRequest()).id, ok: true, comments });
+  assert.deepEqual(await listed, { ok: true, comments });
+});
+
+test('a character split across writes arrives whole', async (t) => {
+  const dir = tempDir();
+  const origins = join(dir, 'origins.json');
+  writeFileSync(origins, '["https://blog.test"]');
+  const host = await startHost(t, join(dir, 'cache', 'host.sock'), origins);
+  const bytes = Buffer.from('{"type":"comment","note":"🎉","url":"https://blog.test/"}\n');
+  const cut = bytes.indexOf(Buffer.from('🎉')) + 2;
+  const client = net.createConnection(host.sock, () => {
+    client.write(bytes.subarray(0, cut));
+    setTimeout(() => client.write(bytes.subarray(cut)), 30);
+  });
+  client.on('error', () => {});
+  assert.equal((await host.nextRequest()).details.note, '🎉');
+  client.destroy();
 });
 
 test('an extension error comes back as {"error":str}', async (t) => {

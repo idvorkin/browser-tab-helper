@@ -177,15 +177,96 @@ export class Browser {
 
 // ---- Local pages ----
 
+/** What reached the stand-in for the service a page sends its comments to. */
+const sentComments = [];
+
 function startPages() {
   const server = http.createServer((req, res) => {
-    const { pathname } = new URL(req.url, 'http://x');
+    const { pathname, search } = new URL(req.url, 'http://x');
+    if (pathname === '/service') {
+      let posted = '';
+      req.on('data', (chunk) => { posted += chunk; });
+      req.on('end', () => {
+        sentComments.push(JSON.parse(posted));
+        if (search === '?silent') return;
+        res.writeHead(search === '?broken' ? 503 : 200);
+        res.end();
+      });
+      return;
+    }
     const headers = { 'content-type': 'text/html' };
     let body = `<!doctype html><title>Page ${pathname}</title><p id=text>Some selectable text on ${pathname}</p>`;
     if (pathname.startsWith('/csp')) headers['content-security-policy'] = "default-src 'none'; style-src 'none'; script-src 'none'";
     if (pathname.startsWith('/login')) {
       body = `<!doctype html><title>Login</title><input id=pw type=password value=hunter2><input id=name value="plain words"><p id=text>public text</p>
         <input id=auto autocomplete="current-password" value="autopw"><input id=css style="-webkit-text-security: disc" value="csspw">`;
+    }
+    if (pathname.startsWith('/place')) {
+      body = `<!doctype html><title>Place</title><style>body{margin:0}section{height:300px}</style>
+        <h1>Guide</h1><section><h2>Setup</h2><p>first words</p></section>
+        <section><h2>Calls</h2><h3>Speak</h3><button id=go aria-label="Start the call" style="position:absolute;left:20px;top:420px">Go</button>
+        <input id=pw type=password value=hunter2><input id=typed value="typed words" placeholder="Your name"></section>
+        <div style="height:4000px"></div><h2>Far below</h2><p>unseen words</p>`;
+    }
+    // The shape of a page with its own comments: the ids, the bubble, and a composer that sends on Save when ticked.
+    if (pathname.startsWith('/comments')) {
+      body = `<!doctype html><meta charset=utf-8><title>Comments</title><style>body{margin:0}p{margin:0;height:40px}</style>
+        <p id=one>The first <b>bold</b> words</p><p id=two>Twice said</p><p>Twice said</p><p id=typed></p>
+        <button id=blog-annot-btn style="display:none">Comment</button><div id=blog-annot-pill><span id=blog-annot-count>Review (0)</span><span id=blog-annot-larry-dot></span><button id=blog-annot-send>Send to Larry</button></div>
+        <div id=blog-annot-modal style="display:none"><div id=blog-annot-card></div></div>
+        <script>
+          window.saved = []; window.sent = 0;
+          const $ = (id) => document.getElementById(id);
+          const kept = () => JSON.parse(localStorage.getItem('blogAnnotateBuffer') ?? '[]');
+          const keep = (list) => localStorage.setItem('blogAnnotateBuffer', JSON.stringify(list));
+          keep([]);
+          const deliver = () => fetch('/service' + location.search, { method: 'POST', body: JSON.stringify(kept()) }).then((r) => { if (!r.ok) throw new Error(location.href + ' ' + document.title + ' returned ' + r.status); });
+          $('blog-annot-send').onclick = () => {
+            $('blog-annot-send').textContent = 'Sending…';
+            deliver().then(() => { keep([]); $('blog-annot-send').textContent = 'Sent ✓'; }, (error) => {
+              $('blog-annot-send').textContent = 'Send to Larry';
+              $('blog-annot-card').innerHTML = '<button id=blog-annot-close></button><div id=blog-annot-note></div>';
+              $('blog-annot-close').onclick = close;
+              $('blog-annot-note').textContent = 'Send failed (' + error.message + ')';
+              $('blog-annot-modal').style.display = 'flex';
+            });
+          };
+          let live = false, quote = '';
+          window.blogAnnotate = { enabled: () => live, set: (on) => { live = on; } };
+          if (location.pathname === '/comments-new') {
+            let next = 1;
+            const change = (id, f) => { keep(kept().flatMap((c) => (c.ts === id ? f(c) : [c]))); };
+            window.blogAnnotate.comments = {
+              version: 1,
+              list: () => kept().map((c) => ({ id: c.ts, quote: c.quote, note: c.comment, intent: c.intent })),
+              add: ({ quote, note }) => { keep([...kept(), { ts: 'n' + next++, quote, comment: note, intent: 'note' }]); window.viaApi = (window.viaApi ?? 0) + 1; return {}; },
+              edit: (id, { note }) => change(id, (c) => [{ ...c, comment: note }]),
+              remove: (id) => change(id, () => []),
+              show: (id) => { window.shown = id; },
+              send: () => { const count = kept().length; return deliver().then(() => { keep([]); return { ok: true, count }; }, (error) => ({ error: error.message })); },
+              chat: async () => ({ messages: [{ author: 'larry', time: 1, text: 'Got <b>it</b>' }] }),
+            };
+          }
+          const close = () => { $('blog-annot-modal').style.display = 'none'; $('blog-annot-card').innerHTML = ''; };
+          document.addEventListener('mouseup', () => setTimeout(() => {
+            quote = getSelection().toString();
+            if (live && quote.trim()) $('blog-annot-btn').style.display = 'block';
+          }, 10));
+          $('blog-annot-btn').onclick = () => {
+            $('blog-annot-btn').style.display = 'none';
+            $('blog-annot-card').innerHTML = '<blockquote></blockquote><textarea id=blog-annot-text></textarea><input type=checkbox id=blog-annot-tochat checked><button id=blog-annot-cancel></button><button id=blog-annot-save></button>';
+            $('blog-annot-card').firstChild.textContent = quote;
+            $('blog-annot-modal').style.display = 'flex';
+            $('blog-annot-cancel').onclick = close;
+            $('blog-annot-save').onclick = () => {
+              if ($('blog-annot-tochat').checked) window.sent += 1;
+              window.saved.push({ quote, note: $('blog-annot-text').value });
+              keep([...kept(), { ts: 'c' + window.saved.length, quote, comment: $('blog-annot-text').value, intent: 'note' }]);
+              $('blog-annot-count').textContent = 'Review (' + window.saved.length + ')';
+              close(); getSelection().removeAllRanges();
+            };
+          };
+        </script>`;
     }
     // Hangs for good once loaded, as a stuck page does: script injection and CDP input then never answer.
     if (pathname.startsWith('/hang')) {
@@ -224,11 +305,12 @@ async function main() {
   const userDataDir = join(root, 'profile');
   const sock = join(root, 'host.sock');
   const logPath = join(root, 'events.jsonl');
+  const commentOrigins = join(root, 'comment-origins.json');
   const expectedId = extensionIdForPath(CHECKOUT);
   installHost({ dir: join(userDataDir, 'NativeMessagingHosts'), extensionId: expectedId });
 
   const { server, base } = await startPages();
-  const browser = await Browser.launch({ extensionDir: CHECKOUT, userDataDir, env: { BROWSER_TAB_HELPER_SOCK: sock } });
+  const browser = await Browser.launch({ extensionDir: CHECKOUT, userDataDir, env: { BROWSER_TAB_HELPER_SOCK: sock, BROWSER_TAB_HELPER_COMMENT_ORIGINS: commentOrigins } });
 
   let sw;
   const inWorker = (expression) => browser.evalIn(sw.session, `(async () => { ${expression} })()`);
@@ -955,7 +1037,171 @@ async function main() {
     await inWorker(`await chrome.tabs.remove(${tab})`);
   });
 
-  await check('R7 the contract: anything but front is refused', async () => {
+  await check('R7 place: the headings above the pointer, what it is on, and only the text on screen', async () => {
+    const tab = await open('/place');
+    const session = await browser.page(`${base}/place`);
+    await browser.send('Page.bringToFront', {}, session);
+    await until('load', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
+    const placeNow = async () => JSON.parse((await askSocket(sock, '{"type":"place"}\n')).line).place;
+    let nudge = 0;
+    const place = await until('the pointer on the button', async () => {
+      nudge = 1 - nudge;
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 30 + nudge, y: 430 }, session);
+      const now = await placeNow();
+      return now?.pointed?.id === 'go' && now;
+    });
+    equal(place.headings, [{ level: 1, text: 'Guide' }, { level: 2, text: 'Calls' }, { level: 3, text: 'Speak' }]);
+    equal(place.pointed, { id: 'go', label: 'Start the call', role: null, tag: 'button', text: 'Go' });
+    ok(place.visible.includes('first words'), 'the text on screen');
+    ok(!place.visible.includes('unseen words'), 'nothing below the fold');
+    equal(place.truncated, false);
+    for (const secret of ['hunter2', 'typed words']) ok(!JSON.stringify(place).includes(secret), `never ${secret}`);
+  });
+
+  await check('R7 place: says which window it is, and refuses when the tab or the window changes during the read', async () => {
+    const readPlace = async () => JSON.parse((await askSocket(sock, '{"type":"place"}\n')).line);
+    await open('/place');
+    const answer = await until('the answer', async () => {
+      const now = await readPlace();
+      return now.url === `${base}/place` && now;
+    });
+    const expected = await inWorker(`const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      const { left, top, width, height } = await chrome.windows.get(tab.windowId);
+      return { incognito: tab.incognito, left, top, width, height };`);
+    equal(answer.window, expected);
+    equal(expected.incognito, false);
+
+    // A hung page holds the read open for its whole limit, which leaves time to change what is in front.
+    for (const [what, change] of [
+      ['tab', "await chrome.tabs.create({ url: 'about:blank', active: true })"],
+      ['window', 'return (await chrome.windows.create({ url: "about:blank", focused: true })).id'],
+    ]) {
+      const hung = await open(`/hang?${what}`);
+      await sleep(700);
+      const reading = readPlace();
+      await sleep(150);
+      const extraWindow = await inWorker(change);
+      equal(await reading, { error: 'the page in front changed during the read' }, what);
+      if (extraWindow) await inWorker(`await chrome.windows.remove(${extraWindow})`);
+      await inWorker(`await chrome.tabs.remove(${hung})`);
+    }
+  });
+
+  await check('R7 place: a page that refuses scripts has none', async () => {
+    const tab = await inWorker("return (await chrome.tabs.create({url: 'chrome://version/', active: true})).id");
+    await sleep(300);
+    equal(JSON.parse((await askSocket(sock, '{"type":"place"}\n')).line).place, null);
+    await inWorker(`await chrome.tabs.remove(${tab})`);
+  });
+
+  await check('R7 comment: saved on the quote, the selection or the paragraph pointed at, and never sent', async () => {
+    const tab = await open('/comments');
+    const session = await browser.page(`${base}/comments`);
+    await browser.send('Page.bringToFront', {}, session);
+    await until('load', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
+    const comment = async (request) => JSON.parse((await askSocket(sock, `${JSON.stringify({ type: 'comment', url: `${base}/comments#x`, ...request })}\n`)).line);
+    const note = '<img src=x onerror="window.ran=1"> needs an example';
+
+    ok(/not allowed/.test((await comment({ note })).error), 'nowhere until an origin is listed');
+    writeFileSync(commentOrigins, JSON.stringify([base]));
+    equal(await comment({ note, quote: 'first  bold\nwords' }), { ok: true, quote: 'first bold words' }, 'quoted');
+    await browser.evalIn(session, "getSelection().selectAllChildren(document.querySelector('#one b'))");
+    equal(await comment({ note: 'selected' }), { ok: true, quote: 'bold' }, 'selected');
+    let nudge = 0;
+    await until('the pointer on the second paragraph', async () => {
+      nudge = 1 - nudge;
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 30 + nudge, y: 60 }, session);
+      return browser.evalIn(session, "document.getElementById('two').matches(':hover')");
+    });
+    equal(await comment({ note: 'pointed' }), { ok: true, quote: 'Twice said' }, 'pointed at');
+    equal(await browser.evalIn(session, 'window.saved.map((c) => c.note)'), [note, 'selected', 'pointed']);
+
+    ok(/2 times/.test((await comment({ note, quote: 'Twice said' })).error), 'an unclear quote is refused');
+    ok(/not on the page/.test((await comment({ note, quote: 'nowhere' })).error), 'a missing quote is refused');
+    ok(/another page/.test((await comment({ note, url: `${base}/front` })).error), 'another page is refused');
+    await browser.evalIn(session, "(() => { getSelection().selectAllChildren(document.getElementById('one')); document.dispatchEvent(new MouseEvent('mouseup')); })()");
+    await until('the bubble', () => browser.evalIn(session, "document.getElementById('blog-annot-btn').style.display === 'block'"));
+    await browser.evalIn(session, "(() => { document.getElementById('blog-annot-btn').click(); document.getElementById('blog-annot-text').value = 'half typed'; })()");
+    ok(/already open/.test((await comment({ note, quote: 'first' })).error), 'a comment being typed is left alone');
+    equal(await browser.evalIn(session, "document.getElementById('blog-annot-text').value"), 'half typed');
+    equal(await browser.evalIn(session, '[window.saved.length, window.sent, window.ran ?? null]'), [3, 0, null], 'saved, sent, script run');
+  });
+
+  await check('R7 comment: a page without comments says so', async () => {
+    await open('/front');
+    const session = await browser.page(`${base}/front`);
+    await browser.send('Page.bringToFront', {}, session);
+    const { line } = await askSocket(sock, `${JSON.stringify({ type: 'comment', url: `${base}/front`, note: 'x' })}\n`);
+    ok(/no comments/.test(JSON.parse(line).error), line);
+  });
+
+  const commentsPage = async (path) => {
+    const tab = await open(path);
+    const session = await browser.page(`${base}${path}`);
+    await browser.send('Page.bringToFront', {}, session);
+    await until('load', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
+    const ask = async (action, request = {}) => JSON.parse((await askSocket(sock, `${JSON.stringify({ type: 'comments', action, url: `${base}${path}`, ...request })}\n`)).line);
+    return { ask, evalIn: (code) => browser.evalIn(session, code) };
+  };
+
+  await check('R7 comments: a page with its own way in: add, list, edit, show, remove, chat, and send once', async () => {
+    const { ask: act, evalIn } = await commentsPage('/comments-new');
+    sentComments.length = 0;
+    const note = '<img src=x onerror="window.ran=1">';
+    equal(await act('list'), { ok: true, comments: [] });
+    ok(/no comments to send/.test((await act('send')).error), 'nothing to send');
+    equal(await act('add', { note, quote: 'first bold words' }), { ok: true, id: 'n1', quote: 'first bold words' });
+    await evalIn("getSelection().selectAllChildren(document.getElementById('two'))");
+    const twice = await act('add', { note: 'the first of two' });
+    equal([twice.ok, twice.quote, await evalIn('window.viaApi')], [true, 'Twice said', 1], 'a passage there twice goes through the composer');
+    equal((await act('edit', { id: 'n1', note: 'better' })), { ok: true, id: 'n1' });
+    equal(await act('show', { id: 'n1' }), { ok: true, id: 'n1' });
+    equal(await evalIn('window.shown'), 'n1');
+    equal(await act('remove', { id: twice.id }), { ok: true, id: twice.id });
+    ok(/no comment with that id/.test((await act('remove', { id: twice.id })).error), 'gone');
+    equal(await act('list'), { ok: true, comments: [{ id: 'n1', intent: 'note', note: 'better', quote: 'first bold words' }] });
+    equal(await act('chat'), { ok: true, messages: [{ author: 'larry', text: 'Got <b>it</b>', time: 1 }] });
+    equal(sentComments.length, 0, 'nothing sent before send');
+    equal(await act('send'), { ok: true, count: 1 });
+    equal(sentComments.map((list) => list.map((c) => c.comment)), [['better']], 'sent once');
+    equal(await evalIn('window.ran ?? null'), null);
+  });
+
+  await check('R7 comments: an older page: list, add and send by its buttons, the rest refused', async () => {
+    const { ask: act, evalIn } = await commentsPage('/comments?older');
+    sentComments.length = 0;
+    equal((await act('add', { note: 'one', quote: 'first' })).ok, true);
+    const [comment, ...more] = (await act('list')).comments;
+    equal([comment.quote, comment.note, more.length], ['first', 'one', 0]);
+    for (const action of ['edit', 'remove', 'show', 'chat']) ok(/too old/.test((await act(action, { id: comment.id, note: 'x' })).error), action);
+    equal([sentComments.length, await evalIn('window.sent')], [0, 0], 'nothing sent before send');
+    equal(await act('send'), { ok: true, count: 1 });
+    equal(sentComments.length, 1, 'sent once');
+    await act('add', { note: 'two', quote: 'first' });
+    await evalIn("document.getElementById('blog-annot-pill').insertAdjacentHTML('beforeend', '<button id=blog-annot-connect></button>')");
+    ok(/too old/.test((await act('send')).error), 'not where the page might ask or use another service');
+    equal(sentComments.length, 1);
+  });
+
+  await check('R7 comments: an older page that would send an earlier comment is not switched on', async () => {
+    const { ask: act, evalIn } = await commentsPage('/comments?waiting');
+    await evalIn("localStorage.setItem('blogAnnotateBuffer', JSON.stringify([{ ts: 'c0', quote: 'q', comment: 'earlier', toChat: true }]))");
+    ok(/waiting to be sent/.test((await act('add', { note: 'x', quote: 'first' })).error), 'refused');
+    equal(await evalIn('window.blogAnnotate.enabled()'), false);
+  });
+
+  await check('R7 comments: a failed send says why and keeps them; a silent one is unknown and sent once', async () => {
+    for (const [path, error] of [['/comments?broken', /^the page could not send the comments \(status 503\)$/], ['/comments-new?broken', /^the page could not send the comments \(status 503\)$/], ['/comments-new?silent', /^outcome unknown/]]) {
+      const { ask: act } = await commentsPage(path);
+      await act('add', { note: 'x', quote: 'first bold' });
+      sentComments.length = 0;
+      const answer = await act('send');
+      ok(error.test(answer.error), `${path}: ${JSON.stringify(answer)}`);
+      equal([sentComments.length, (await act('list')).comments.length], [1, 1], path);
+    }
+  });
+
+  await check('R7 the contract: anything but front, place or comments is refused', async () => {
     ok(JSON.parse((await askSocket(sock, '{"type":"tabs"}\n')).line).error, 'an error');
   });
 
@@ -1126,6 +1372,51 @@ async function main() {
   });
 
   await browser.close();
+
+  // ---- A private window, in a browser of its own: allowing the extension there reloads it ----
+
+  await check('R7 place: a private window says so, also when it comes to the front during the read', async () => {
+    const privateSock = join(root, 'h3.sock');
+    installHost({ dir: join(root, 'profile3', 'NativeMessagingHosts'), extensionId: expectedId });
+    const third = await Browser.launch({ extensionDir: CHECKOUT, userDataDir: join(root, 'profile3'), env: { BROWSER_TAB_HELPER_SOCK: privateSock } });
+    try {
+      await third.worker(expectedId);
+      await third.send('Target.createTarget', { url: 'chrome://extensions/' });
+      const settings = await third.page('chrome://extensions');
+      await until('the settings page', () => third.evalIn(settings, "typeof chrome.developerPrivate?.updateExtensionConfiguration === 'function'"));
+      // Without developer mode the reload would leave an unpacked extension disabled.
+      await third.evalIn(settings, 'chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })');
+      await third.evalIn(settings, `chrome.developerPrivate.updateExtensionConfiguration({ extensionId: '${expectedId}', incognitoAccess: true })`);
+      // The list page has the extension's APIs too, and is easier to find after the reload than its new worker.
+      const listUrl = `chrome-extension://${expectedId}/src/page/list.html`;
+      const session = await until('the extension to come back', async () => {
+        const { targetId } = await third.send('Target.createTarget', { url: listUrl });
+        const page = await third.attach(targetId, 3000);
+        await sleep(300);
+        return await third.evalIn(page, 'chrome.extension?.isAllowedIncognitoAccess?.() ?? false') && page;
+      }, 15_000);
+      const inList = (expression) => third.evalIn(session, `(async () => { ${expression} })()`);
+      const readPlace = async () => JSON.parse((await askSocket(privateSock, '{"type":"place"}\n')).line);
+
+      const hung = await inList(`return (await chrome.windows.create({ url: '${base}/hang', focused: true })).id`);
+      await sleep(700);
+      const reading = until('an answer', readPlace, 15_000);
+      await sleep(150);
+      const opened = await inList(`const w = await chrome.windows.create({ incognito: true, focused: true, url: '${base}/place' });
+        return { incognito: w.incognito, left: w.left, top: w.top, width: w.width, height: w.height };`);
+      equal(await reading, { error: 'the page in front changed during the read' });
+      equal(opened.incognito, true);
+      const answer = await until('the private page', async () => {
+        const now = await readPlace();
+        return now.url === `${base}/place` && now.place && now;
+      });
+      equal(answer.window, opened);
+      await inList(`await chrome.windows.remove(${hung})`);
+    } finally {
+      await third.close();
+    }
+  });
+
   server.close();
 
   // ---- R9, with a copy of the extension so the checkout is never edited ----
