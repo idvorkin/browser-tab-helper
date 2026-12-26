@@ -8,17 +8,27 @@ import { pageAddress, queryNames } from '../src/lib/page-chat.js';
 const CODE = readFileSync(new URL('../src/content/comments.js', import.meta.url), 'utf8');
 const settle = () => new Promise((done) => setTimeout(done, 10));
 
-function page({ href = 'https://a.test/story', held = {}, fails = false, stale = false } = {}) {
+function page({ href = 'https://a.test/story', held = {}, fails = false, stale = false, contentType = 'text/html' } = {}) {
   const url = new URL(href);
   const listeners = [];
-  const state = { held, fails, sent: [], reply: { ok: true, messages: [] }, attached: [], modes: [], closes: { ok: true } };
+  const state = { held, fails, sent: [], reply: { ok: true, messages: [] }, attached: [], modes: [], closes: { ok: true }, inRoot: [], windowListeners: {} };
+  state.said = () => state.inRoot.map(({ textContent }) => textContent)[0] ?? null;
+  const timers = [];
   const changed = (changes) => listeners.forEach((fn) => fn(changes, 'local'));
   const context = {
-    URL, URLSearchParams, structuredClone, setTimeout, console,
+    URL, URLSearchParams, structuredClone, console,
+    setTimeout: (fn) => timers.push(fn), clearTimeout: () => {},
+    addEventListener: (type, fn) => { (state.windowListeners[type] ??= new Set()).add(fn); },
+    removeEventListener: (type, fn) => state.windowListeners[type]?.delete(fn),
     location: url,
     document: {
-      title: 'A title', getElementById: () => (stale ? {} : null),
-      createElement: () => ({ style: {}, attachShadow: ({ mode }) => { state.modes.push(mode); return { closed: true }; }, remove() { state.attached.splice(state.attached.indexOf(this), 1); } }),
+      title: 'A title', contentType, getElementById: () => (stale ? {} : null),
+      createElement: () => ({
+        style: {},
+        setAttribute() {},
+        attachShadow: ({ mode }) => { state.modes.push(mode); return { closed: true, append: (el) => { if (!state.inRoot.includes(el)) state.inRoot.push(el); } }; },
+        remove() { for (const list of [state.attached, state.inRoot]) if (list.includes(this)) list.splice(list.indexOf(this), 1); },
+      }),
       documentElement: { append: (el) => state.attached.push(el) },
     },
     chrome: {
@@ -44,7 +54,8 @@ function page({ href = 'https://a.test/story', held = {}, fails = false, stale =
   const tool = context.browserTabHelperComments;
   // What annotate.js does as far as this script can tell.
   const boot = () => { context.blogAnnotate = { close: () => { if (state.closes.ok) context.blogAnnotate = undefined; return state.closes; } }; };
-  return { context, state, tool, boot, changed, listeners, url, async open(names = []) { const out = await tool.prepare(names); boot(); return out.ok ? tool.show() : out; } };
+  const retry = async () => { for (const fn of timers.splice(0)) fn(); await settle(); };
+  return { context, state, tool, boot, retry, changed, listeners, url, async open(names = []) { const out = await tool.prepare(names); boot(); return out.ok ? tool.show() : out; } };
 }
 
 test('the tool gets a closed root, an own way to send, and its host only once it runs', async () => {
@@ -112,18 +123,106 @@ test('what another tab on the site saves is here too', async () => {
   assert.equal(storage.getItem('list'), null);
 });
 
-test('words that could not be stored are not thrown away: close says so, and the next opening still has them', async () => {
+const GUARD = 'beforeunload';
+/** Whether leaving the page now would ask first. */
+const asksToStay = (it) => {
+  let asked = false;
+  for (const fn of it.state.windowListeners[GUARD] ?? []) fn({ preventDefault: () => { asked = true; } });
+  return asked;
+};
+
+test('the first write that fails is said at once, and leaving the page asks first, until it is saved', async () => {
+  const it = page();
+  await it.open();
+  const { storage } = it.context.annotateTransport;
+  storage.setItem('draft', 'fine');
+  await settle();
+  assert.deepEqual([asksToStay(it), it.state.said()], [false, null]);
+  it.state.fails = true;
+  storage.setItem('draft', 'one dictated paragraph');
+  assert.equal(asksToStay(it), true, 'before the answer too');
+  await settle();
+  assert.match(it.state.said(), /not saved/);
+  assert.equal(asksToStay(it), true);
+  it.state.fails = false;
+  await it.retry();
+  assert.equal(it.state.held['comments|https://a.test|draft'], 'one dictated paragraph', 'tried again by itself');
+  assert.deepEqual([asksToStay(it), it.state.said()], [false, null]);
+});
+
+test('once storage has failed, a refused word changes nothing here, and the next one works when there is room again', async () => {
+  const it = page();
+  await it.open();
+  const { storage } = it.context.annotateTransport;
+  it.state.fails = true;
+  storage.setItem('list', '[1]');
+  await settle();
+  for (const more of ['[1,2]', '[1,2,3]']) {
+    assert.throws(() => storage.setItem('list', more), /not saved/);
+    assert.equal(storage.getItem('list'), '[1]', 'or the tool would add the same comment again');
+    await settle();
+  }
+  it.state.fails = false;
+  assert.throws(() => storage.setItem('list', '[1,2]'));
+  await settle();
+  storage.setItem('list', '[1,2]');
+  await settle();
+  assert.equal(it.state.held['comments|https://a.test|list'], '[1,2]', 'the refused press had started a retry');
+});
+
+test('words that could not be stored are not thrown away: close says so, and the tool stays', async () => {
   const it = page();
   await it.open();
   it.state.fails = true;
   it.context.annotateTransport.storage.setItem('draft', 'words');
   assert.match((await it.tool.close()).error, /could not be saved/);
-  assert.equal(it.state.attached.length, 1, 'it stays');
-  assert.throws(() => it.context.annotateTransport.storage.setItem('draft', 'words 2'), /saved/);
-  assert.equal(it.context.annotateTransport.storage.getItem('draft'), 'words 2');
+  assert.equal(it.state.attached.length, 1);
   it.state.fails = false;
   assert.equal((await it.tool.close()).ok, true, 'tried again');
-  assert.equal(it.state.held['comments|https://a.test|draft'], 'words 2');
+  assert.equal(it.state.held['comments|https://a.test|draft'], 'words');
+});
+
+test('words not saved yet win over what another tab writes, and over what is stored at the next opening', async () => {
+  const it = page({ held: { 'comments|https://a.test|draft': 'old' } });
+  await it.open();
+  const { storage } = it.context.annotateTransport;
+  it.state.fails = true;
+  storage.setItem('draft', 'mine');
+  await settle();
+  it.changed({ 'comments|https://a.test|draft': { newValue: 'theirs' } });
+  assert.equal(storage.getItem('draft'), 'mine');
+  // The tool goes with the last word unsaved only when storage fails in the very last moment, as here.
+  it.state.fails = false;
+  const { close } = it.context.blogAnnotate;
+  it.context.blogAnnotate.close = () => { it.state.fails = true; storage.setItem('draft', 'last'); return close(); };
+  assert.match((await it.tool.close()).error, /until this page closes/);
+  assert.equal(it.state.held['comments|https://a.test|draft'], 'mine');
+  await it.open();
+  assert.equal(it.context.annotateTransport.storage.getItem('draft'), 'last');
+});
+
+test('what another tab sent or discarded meanwhile does not come back at the next opening', async () => {
+  const it = page({ held: { 'comments|https://a.test|unsent': 'x', 'comments|https://a.test|draft': 'y' } });
+  await it.open();
+  await it.tool.close();
+  delete it.state.held['comments|https://a.test|unsent'];
+  await it.open();
+  const { storage } = it.context.annotateTransport;
+  assert.deepEqual([storage.getItem('unsent'), storage.getItem('draft')], [null, 'y']);
+});
+
+test('a PDF gets no tool, since its text cannot be highlighted from here', async () => {
+  const it = page({ contentType: 'application/pdf' });
+  assert.match((await it.open()).error, /PDF/);
+  assert.equal(it.state.attached.length, 0);
+});
+
+test('a tool the worker lost track of is said to be open, not that the extension reloaded', async () => {
+  const it = page();
+  await it.open();
+  it.context.document.getElementById = () => it.state.attached[0];
+  assert.deepEqual({ ...(await it.tool.prepare([])) }, { ok: false, open: true });
+  assert.equal(it.state.attached.length, 1);
 });
 
 test('a tool that will not close stays', async () => {
@@ -148,7 +247,13 @@ test('sending and reading are messages to the extension, and a cut-off tool says
   const out = await way.send({ page_url: 'https://a.test/story' });
   assert.equal(out.ok, false);
   assert.match(out.error, /reload this page/i);
+  assert.equal(out.unknown, undefined, 'it did not go');
   assert.equal(it.state.sent.length, 2);
+  assert.throws(() => way.storage.setItem('draft', 'words'), /reload this page/i);
+  assert.match(it.state.said(), /reload this page/i);
+  it.context.chrome.runtime.id = 'ours';
+  it.context.chrome.runtime.sendMessage = async () => { throw new Error('closed'); };
+  assert.equal((await way.send({ page_url: 'https://a.test/story' })).unknown, true, 'it may have gone');
 });
 
 test('a tool left over from before an extension reload is not doubled', async () => {

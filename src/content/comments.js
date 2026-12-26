@@ -8,15 +8,44 @@
   // The bar ends the site's name, so that no port or longer name begins with it.
   const PREFIX = `comments|${location.origin}|`;
   const RELOAD = 'The extension was reloaded. Copy your words, then reload this page.';
+  const UNSAVED = 'Your last words are not saved: the browser\'s storage refuses them. Keep this page open, or copy them.';
+  const RETRY_MS = 3000;
   // The comment tool reads storage at once, the extension's storage answers later: so a copy here, written through.
   const words = new Map();
   const unsaved = new Set();
   let writing = Promise.resolve();
   let failed = false;
+  let again = null;
   let host = null;
+  let root = null;
+  let notice = null;
+
+  /** Says it in the tool, whatever is open there. null takes it away. */
+  const tell = (text) => {
+    if (!text) {
+      notice?.remove();
+      notice = null;
+      return;
+    }
+    if (!root) return;
+    if (!notice) {
+      notice = document.createElement('div');
+      notice.setAttribute('role', 'alert');
+      notice.style.cssText = 'position: fixed; left: 16px; bottom: 16px; z-index: 2147483647; max-width: 320px; padding: 10px 14px; border-radius: 8px; background: #b3261e; color: #fff; font: 600 14px/1.4 system-ui, sans-serif';
+    }
+    notice.textContent = text;
+    root.append(notice);
+  };
+
+  // Closing the tab now would lose words. There only while that is so.
+  const askToStay = (event) => {
+    event.preventDefault();
+    event.returnValue = '';
+  };
 
   const save = (key) => {
     unsaved.add(key);
+    window.addEventListener('beforeunload', askToStay);
     writing = writing.then(async () => {
       if (!unsaved.has(key)) return;
       const value = words.get(key);
@@ -28,14 +57,37 @@
       } catch {
         failed = true;
       }
+      if (failed) {
+        const cutOff = !chrome.runtime?.id;
+        tell(cutOff ? RELOAD : UNSAVED);
+        clearTimeout(again);
+        if (!cutOff) again = setTimeout(retry, RETRY_MS);
+      } else if (!unsaved.size) {
+        window.removeEventListener('beforeunload', askToStay);
+        tell(null);
+      }
     });
   };
+  const retry = () => {
+    for (const key of [...unsaved]) save(key);
+  };
+  /**
+   * A throw means: not taken, and the copy is as it was. The tool then keeps the words where they are, in the box or in
+   * its memory, and offers them again. Taking them here as well would make it add the same comment at every press.
+   */
   const put = (key, value) => {
-    if (value === undefined) words.delete(key);
-    else words.set(key, value);
+    if (value !== undefined) {
+      if (!chrome.runtime?.id) {
+        tell(RELOAD);
+        throw new Error(RELOAD);
+      }
+      if (failed) {
+        retry();
+        throw new Error(UNSAVED);
+      }
+      words.set(key, value);
+    } else words.delete(key);
     save(key);
-    // The tool shows this where a browser's storage is full. The words are still in the copy.
-    if (failed && value !== undefined) throw new Error('the words could not be saved');
   };
   const storage = {
     getItem: (key) => words.get(String(key)) ?? null,
@@ -62,7 +114,8 @@
     try {
       return await chrome.runtime.sendMessage({ type: 'page-comment', ...message });
     } catch {
-      return { ok: false, error: chrome.runtime?.id ? 'The extension did not answer.' : RELOAD };
+      // Asked, and no answer: it may have done it.
+      return { ok: false, error: chrome.runtime?.id ? 'The extension did not answer.' : RELOAD, unknown: true };
     }
   };
 
@@ -76,16 +129,21 @@
   };
 
   const flush = async () => {
-    for (const key of [...unsaved]) save(key);
+    retry();
     await writing;
     return unsaved.size === 0;
   };
 
   globalThis.browserTabHelperComments = {
     async prepare(names) {
-      if (document.getElementById(HOST_ID)) return { ok: false, error: RELOAD };
+      const there = document.getElementById(HOST_ID);
+      if (there) return there === host ? { ok: false, open: true } : { ok: false, error: RELOAD };
+      // The browser's own viewer draws it, and what is selected there cannot be read from here.
+      if (document.contentType === 'application/pdf') return { ok: false, error: 'Comments do not work on a PDF.' };
       chrome.storage.onChanged.removeListener(onChanged); // From a try that got no further.
       const stored = await chrome.storage.local.get(null);
+      // From an earlier opening, and maybe sent or discarded in another tab since.
+      for (const key of [...words.keys()]) if (!unsaved.has(key)) words.delete(key);
       for (const [name, value] of Object.entries(stored)) {
         const key = name.startsWith(PREFIX) ? name.slice(PREFIX.length) : null;
         if (key !== null && !unsaved.has(key)) words.set(key, value);
@@ -97,7 +155,8 @@
       // Important: or the page's own rules could hide it, or put its Send under a click meant for something else.
       host.style.cssText = ['all: initial', 'position: absolute', 'top: 0', 'left: 0', 'z-index: 2147483647', '-webkit-user-select: none', 'user-select: none']
         .map((rule) => `${rule} !important`).join('; ');
-      window.annotateRoot = host.attachShadow({ mode: 'closed' });
+      root = host.attachShadow({ mode: 'closed' });
+      window.annotateRoot = root;
       window.annotateTransport = {
         send: ({ page_url, title, text, id }) => ask({ ask: 'send', page_url, title, text, id }),
         read: ({ page, after }) => ask({ ask: 'read', page, after }),
@@ -126,6 +185,8 @@
       const kept = await flush();
       host.remove();
       host = null;
+      root = null;
+      notice = null;
       chrome.storage.onChanged.removeListener(onChanged);
       return kept ? { ok: true } : { error: 'Closed, but the last words are kept only until this page closes.' };
     },

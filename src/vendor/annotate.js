@@ -1,4 +1,4 @@
-// Packed by tools/update-annotate.js from the blog's assets/js/annotate.js at 302b555fc692f1fcfea01155540405ae84bd1a59. Do not edit.
+// Packed by tools/update-annotate.js from the blog's assets/js/annotate.js at 44044447eaff1bba8c91289b316306f07db5a403. Do not edit.
 (function () {
   "use strict";
   var FLAG_KEY = "blogAnnotate";
@@ -1247,8 +1247,11 @@
       if (document.hidden) rememberAll();
     });
     on(window, "pagehide", rememberAll);
+    function pageBox() {
+      return TRANSPORT ? null : window.TextBox;
+    }
     function waitsForWords(field, go) {
-      var box = window.TextBox;
+      var box = pageBox();
       return !!(box && box.holdSend && box.holdSend(field, go));
     }
     function without(list, a) {
@@ -1572,7 +1575,7 @@
       rememberNote();
       rememberNote = null;
       var ta = byId("blog-annot-text");
-      var box = window.TextBox;
+      var box = pageBox();
       if (box && box.dictating && box.dictating(ta)) box.stop();
     }
     function showModal(html) {
@@ -3712,22 +3715,34 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         });
-      keep(SENT_FROM_KEY + body.page_url, { at: Date.now() });
+      function sentIt() {
+        keep(SENT_FROM_KEY + body.page_url, { at: Date.now() });
+      }
       return carried("send", {
         page_url: body.page_url,
         title: body.title || "",
         text: body.text,
         id: body.id,
-      });
+      }).then(
+        function (out) {
+          sentIt();
+          return out;
+        },
+        function (e) {
+          if (!e.refused) sentIt();
+          throw e;
+        }
+      );
     }
     function sentFrom(page) {
       return !!kept(SENT_FROM_KEY + page);
     }
     function carried(name, what) {
       return new Promise(function (done, fail) {
-        function no(message) {
+        function no(message, refused) {
           var e = new Error(message);
           e.kind = "transport";
+          e.refused = !!refused;
           e.detail = message;
           fail(e);
         }
@@ -3749,7 +3764,10 @@
             function (out) {
               clearTimeout(timer);
               if (out && out.ok !== false) return done(out);
-              no((out && out.error) || "there was no answer");
+              no(
+                (out && out.error) || "there was no answer",
+                out && !out.unknown
+              );
             },
             function (err) {
               clearTimeout(timer);

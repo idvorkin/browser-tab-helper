@@ -39,6 +39,22 @@ test('a name covers itself and its subdomains, on any scheme and port, and nothi
   }
 });
 
+test('an IPv6 address is a name in its brackets, however it is written', () => {
+  const { sites } = parseBlockList('["[::1]", "[2001:DB8:0:0::7]"]');
+  assert.deepEqual(sites, ['[::1]', '[2001:db8::7]']);
+  for (const url of ['http://[::1]:8080/', 'http://[0:0:0:0:0:0:0:1]/', 'https://[2001:db8::7]/']) assert.equal(isBlocked(url, sites), true, url);
+  assert.equal(isBlocked('http://[::2]/', sites), false);
+  for (const entry of ['::1', '[::1', '[::1]:80', '[]', '[zz]', '[a.test]']) assert.equal(parseBlockList(JSON.stringify([entry])).sites, null, entry);
+});
+
+test('an IPv4 address and its form inside IPv6 are one site', () => {
+  for (const entry of ['10.0.0.7', '[::ffff:10.0.0.7]']) {
+    const { sites } = parseBlockList(JSON.stringify([entry]));
+    for (const url of ['http://10.0.0.7/', 'http://[::ffff:10.0.0.7]/', 'http://[::ffff:a00:7]/', 'http://[0:0:0:0:0:FFFF:0A00:0007]/']) assert.equal(isBlocked(url, sites), true, `${entry} ${url}`);
+    assert.equal(isBlocked('http://[::ffff:10.0.0.8]/', sites), false);
+  }
+});
+
 test('with no list, or an address that is none, everything is blocked', () => {
   for (const sites of [null, undefined, []]) assert.equal(isBlocked('https://a.test/', sites), true);
   for (const url of ['nonsense', '', undefined, 'file:///a', 'edge://settings']) assert.equal(isBlocked(url, ['example.com']), true, String(url));

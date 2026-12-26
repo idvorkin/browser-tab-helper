@@ -51,14 +51,15 @@ const chrome = {
   windows: { update: async () => {}, getAll: async () => [] },
   scripting: {
     executeScript: async (what) => {
+      const here = world.page.documentOf?.(what.target.tabId) ?? world.page.documentId ?? 'doc1';
       const [wanted] = what.target.documentIds ?? [];
-      if (wanted && wanted !== (world.page.documentId ?? 'doc1')) throw new Error('No document with id');
+      if (wanted && wanted !== here) throw new Error('No document with id');
       if (world.page.refuses) throw new Error('Cannot access contents of url https://private.example/tok3n');
       const kind = what.files?.[0] ?? (what.world === 'MAIN' ? 'main-probe' : what.func.name);
       world.scripts.push({ kind, target: what.target, args: what.args });
       const result = { 'main-probe': world.page.own ?? false, whereAmI: world.page.href ?? world.tabs.get(what.target.tabId)?.url }[kind]
         ?? world.page.results?.[kind] ?? { ok: true };
-      return [{ frameId: 0, documentId: world.page.documentId ?? 'doc1', result }];
+      return [{ frameId: 0, documentId: here, result }];
     },
   },
 };
@@ -114,7 +115,7 @@ test('a second press takes it away, whatever the host says by then', async () =>
   world.scripts = [];
   world.host = () => ({ ok: false, error: 'gone' });
   await press();
-  assert.deepEqual(kinds(), ['closeComments']);
+  assert.deepEqual(kinds(), ['whereAmI', 'closeComments']);
   world.scripts = [];
   world.host = () => SITES;
   await press();
@@ -126,12 +127,51 @@ test('after the tab moved on, a press is a first one, with every check before an
   await press();
   Object.assign(world, { scripts: [], page: { documentId: 'doc2' } });
   await press();
-  assert.equal(kinds().length, 6);
+  assert.equal(kinds().join(), 'whereAmI,whereAmI,main-probe,src/content/comments.js,prepareComments,src/vendor/annotate.js,showComments');
   Object.assign(world, { scripts: [], page: { documentId: 'doc3' } });
   world.tabs.get(7).url = 'https://work.example/';
   await press();
   assert.deepEqual(kinds(), []);
   assert.match(world.titles.at(-1).title, /block list/);
+});
+
+test('after Back, the tool of the earlier page still works, and a press there takes that one away', async () => {
+  await start();
+  await press();
+  world.page = { documentId: 'doc2' };
+  await press();
+  world.page = { documentId: 'doc1' };
+  assert.equal((await send(NOTE)).ok, true);
+  world.scripts = [];
+  await press();
+  assert.deepEqual(kinds(), ['whereAmI', 'closeComments']);
+  assert.equal((await send(NOTE)).ok, false, 'gone here');
+  assert.equal((await send(NOTE, { documentId: 'doc2' })).ok, true, 'and still there');
+  assert.equal((await send(NOTE, { documentId: 'doc2', tab: { ...world.tabs.get(7), id: 8 } })).ok, false, 'but only in its own tab');
+});
+
+test('presses in several tabs at once are all remembered, and a closed tab is forgotten', async () => {
+  await start();
+  for (const id of [8, 9]) world.tabs.set(id, { ...world.tabs.get(7), id });
+  world.page = { documentOf: (tabId) => `doc-${tabId}` };
+  for (const id of [7, 8, 9]) chrome.contextMenus.onClicked.fire({ menuItemId: 'comment-page' }, world.tabs.get(id));
+  await settle();
+  const works = async (id) => (await send(NOTE, { documentId: `doc-${id}`, tab: world.tabs.get(id) })).ok;
+  assert.deepEqual([await works(7), await works(8), await works(9)], [true, true, true]);
+  chrome.tabs.onRemoved.fire(7);
+  chrome.tabs.onRemoved.fire(9);
+  await settle();
+  assert.deepEqual([await works(7), await works(8), await works(9)], [false, true, false]);
+});
+
+test('a tool the worker lost track of is taken up again, and says what to do', async () => {
+  await start({ page: { results: { prepareComments: { ok: false, open: true } } } });
+  await press();
+  assert.match(world.titles[0].title, /already open.*again/);
+  assert.equal((await send(NOTE)).ok, true);
+  world.scripts = [];
+  await press();
+  assert.deepEqual(kinds(), ['whereAmI', 'closeComments']);
 });
 
 test('a tool that would lose words stays, and the icon says why', async () => {
@@ -143,7 +183,7 @@ test('a tool that would lose words stays, and the icon says why', async () => {
   world.scripts = [];
   world.page.results = {};
   await press();
-  assert.deepEqual(kinds(), ['closeComments']);
+  assert.deepEqual(kinds(), ['whereAmI', 'closeComments']);
 });
 
 test('nothing is put into a private window, a page that is no web page, or a blocked site', async () => {
@@ -271,11 +311,14 @@ test('a host that goes away ends the wait: a send may have gone, and is not trie
   const gone = port;
   port = null;
   gone.onDisconnect.fire();
-  assert.match((await waiting).error, /may have gone.*safe/);
+  const lost = await waiting;
+  assert.match(lost.error, /may have gone.*safe/);
+  assert.equal(lost.unknown, true);
   assert.equal(toServer().length, 1);
   world.host = null;
   const out = await send(NOTE);
   assert.equal(out.ok, false);
   assert.match(out.error, /native host/);
   assert.doesNotMatch(out.error, /may have gone/, 'nothing left this time');
+  assert.equal(out.unknown, undefined);
 });

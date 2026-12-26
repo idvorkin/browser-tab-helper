@@ -97,6 +97,35 @@ test('a redirect is not followed, so the credential goes nowhere else', async (t
   assert.equal(other.got.length, 0);
 });
 
+test('a proxy in the environment never sees the request, the credential included', async (t) => {
+  const proxy = await standIn(t, json({ ok: true }));
+  const direct = await standIn(t, json({ ok: true, messages: ['direct'] }));
+  const names = ['http_proxy', 'HTTP_PROXY', 'https_proxy', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY', 'no_proxy', 'NO_PROXY', 'NODE_USE_ENV_PROXY'];
+  const before = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  t.after(() => { for (const name of names) if (before[name] === undefined) delete process.env[name]; else process.env[name] = before[name]; });
+  for (const name of names) process.env[name] = /^no_/i.test(name) ? '' : name === 'NODE_USE_ENV_PROXY' ? '1' : proxy.url;
+  // Another name for this Mac: a runtime may spare 127.0.0.1 by itself.
+  const url = direct.url.replace('127.0.0.1', 'localhost');
+  assert.deepEqual((await callCockpit({ url, token: SECRET }, { path: '/page-chat', body: {} })).messages, ['direct']);
+  await callCockpit({ url, token: SECRET, readsNeedToken: true }, { path: '/page-chat?page=x' });
+  const nowhere = await failure(() => callCockpit({ url: 'http://100.64.0.9:9', token: SECRET }, { path: '/page-chat', body: {} }, 300));
+  assert.match(nowhere, /no answer/);
+  assert.deepEqual([proxy.got, direct.got.length], [[], 2]);
+});
+
+test('a write says when it may have gone all the same, and not when it was refused', async (t) => {
+  const outcome = async (answer) => {
+    const { url } = await standIn(t, answer);
+    return callCockpit({ url, token: SECRET }, { path: '/page-chat', body: {} }, 200).then(() => 'taken', ({ unknown }) => unknown === true);
+  };
+  assert.equal(await outcome(() => {}), true);
+  assert.equal(await outcome(json({}, 502)), true);
+  assert.equal(await outcome((response) => response.end('half an ans')), true);
+  assert.equal(await outcome(json({ ok: false, error: 'x' })), false);
+  assert.equal(await outcome(json({}, 400)), false);
+  assert.equal(await outcome(json({}, 403)), false);
+});
+
 test('every failure is in plain words, without the address, the credential or the server\'s own text', async (t) => {
   const words = async (answer, request = { path: '/page-chat', body: {} }, ms) => {
     const { url } = await standIn(t, answer);

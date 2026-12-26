@@ -157,6 +157,8 @@ Gives local tools the page in front and its selected text, without turning on th
   no selection.
 - A masked field's selection is never read: `type=password`, `autocomplete` containing `password`, or computed
   `-webkit-text-security` other than `none`.
+- Only Node installs and runs the host. Another runtime is refused: one may send requests, and so the chat's credential,
+  through a proxy named in the environment. The host itself never uses such a proxy.
 - `host install [extension id]` writes Edge's host manifest. By default it allows the id Edge gives an unpacked extension
   loaded from the checkout. macOS only: elsewhere it fails clearly unless given a directory.
 - When the host is missing, callers fall back to AppleScript for the title and URL, and say how to install the host.
@@ -220,7 +222,9 @@ own thread. The answers show beside the page.
   on that page, marked unfinished.
 - A comment that could not be sent stays, says why, and has **Retry**. It is never sent again by itself. A retry after
   an answer that got lost makes no second message.
-- If the words cannot be kept, the tool does not close, and says so.
+- If the words cannot be kept, the tool says so at once, does not close, and the browser asks before the tab closes. It
+  keeps trying, and the message goes when they are saved.
+- After Back, the earlier page's tool still works. A press takes away only the tool of the page in front.
 
 **Privacy**
 
@@ -253,7 +257,7 @@ own thread. The answers show beside the page.
 
 - A local file, not in this repo, names the sites where the tool never starts and from which nothing is ever sent or
   read: `~/Library/Application Support/browser-tab-helper/comment-block.json`, such as `["example.com"]`. A name covers
-  its subdomains too.
+  its subdomains too. An IPv6 address goes in its brackets, and an IPv4 address also covers its form inside IPv6.
 - It is read at every press and at every send, so a change counts at once.
 - The extension checks it before it puts anything in the page, and the host checks it again before it sends or reads.
 - **Until the file exists the tool is off everywhere**, and a press opens the list page with how to set it up. The same

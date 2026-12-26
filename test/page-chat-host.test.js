@@ -8,7 +8,7 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodeFrame, frameReader } from '../tools/host.js';
+import { ANY_RUNTIME, encodeFrame, frameReader } from '../tools/host.js';
 
 const HOST = fileURLToPath(new URL('../tools/host.js', import.meta.url));
 const SECRET = 'stand-in.secret-1';
@@ -31,7 +31,7 @@ async function start(t, { blocked = ['work.example'], answer } = {}) {
   const config = join(dir, 'config.json');
   if (blocked) writeFileSync(list, JSON.stringify(blocked));
   writeFileSync(config, JSON.stringify({ url: `http://127.0.0.1:${server.address().port}`, token: SECRET }), { mode: 0o600 });
-  const env = { ...process.env, HOME: dir, BROWSER_TAB_HELPER_SOCK: join(dir, 'c', 'h.sock'), BROWSER_TAB_HELPER_COMMENT_BLOCK: list, BROWSER_TAB_HELPER_CHAT_CONFIG: config };
+  const env = { ...process.env, [ANY_RUNTIME]: '1', HOME: dir, BROWSER_TAB_HELPER_SOCK: join(dir, 'c', 'h.sock'), BROWSER_TAB_HELPER_COMMENT_BLOCK: list, BROWSER_TAB_HELPER_CHAT_CONFIG: config };
   delete env.LARRY_COCKPIT_URL;
   delete env.LARRY_COCKPIT_TOKEN;
   const child = spawn(process.execPath, [HOST, 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -131,6 +131,12 @@ test('a server that is down is an answer, and the host goes on', async (t) => {
   const host = await start(t, { answer: () => ({ status: 502, value: 'private words' }) });
   assert.deepEqual(await host.ask('page-chat-read', { page: 'https://a.test/' }), { ok: false, error: 'the chat server said no (HTTP 502)' });
   assert.equal((await host.ask('page-chat-sites')).ok, true);
+});
+
+test('a send that may have gone says so to the extension', async (t) => {
+  const host = await start(t, { answer: () => ({ status: 502, value: {} }) });
+  assert.deepEqual(await host.ask('page-chat-send', NOTE), { ok: false, error: 'the chat server said no (HTTP 502)', unknown: true });
+  assert.equal((await host.ask('page-chat-send', { ...NOTE, text: '' })).unknown, undefined);
 });
 
 test('a program on the socket can neither send nor read this way', async (t) => {

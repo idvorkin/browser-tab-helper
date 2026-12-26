@@ -241,6 +241,7 @@ window. `activate` first if that matters. `type` and `key` are not affected.
 ```bash
 npm test             # every unit test, no dependencies and no browser
 npm run test:e2e     # the extension in a throwaway headless Chromium; about 3 minutes
+npm run test:webkit  # optional: the comment tool in the Mac's own WebKit, with no window; needs bun 1.4 and nothing else
 ```
 
 `test:e2e` uses Playwright's cached Chromium or `$CHROMIUM`, never an installed Chrome, with a temp profile and temp paths.

@@ -3,13 +3,21 @@
 
 const NAME = /^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?)*$/;
 
+/** An IPv4 address written as IPv6 is that IPv4 address, and example.com. with its dot is example.com. */
+function plainHost(hostname) {
+  const mapped = hostname.match(/^\[::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})\]$/);
+  if (!mapped) return hostname.replace(/\.+$/, '');
+  return mapped.slice(1).map((part) => parseInt(part, 16)).flatMap((n) => [n >> 8, n & 255]).join('.');
+}
+
 /** A site's name as the browser spells it in an address, or null. */
 function siteName(entry) {
   if (typeof entry !== 'string') return null;
   const name = entry.trim().replace(/\.$/, '');
-  if (!name || /[\s/\\:@?#%*]/.test(name) || !URL.canParse(`http://${name}`)) return null;
+  const ipv6 = /^\[[0-9a-f:.]+\]$/i.test(name);
+  if (!name || (!ipv6 && /[\s/\\:@?#%*]/.test(name)) || !URL.canParse(`http://${name}`)) return null;
   const { hostname } = new URL(`http://${name}`);
-  return NAME.test(hostname) ? hostname : null;
+  return ipv6 || NAME.test(hostname) ? plainHost(hostname) : null;
 }
 
 /** { sites } from the file's text (null when there is no file), or { sites: null, problem }. Never quotes the file. */
@@ -34,7 +42,6 @@ export function isBlocked(url, sites) {
   if (!sites?.length || typeof url !== 'string' || !URL.canParse(url)) return true;
   const { protocol, hostname } = new URL(url);
   if (protocol !== 'http:' && protocol !== 'https:') return true;
-  // example.com. with its dot is the same site.
-  const host = hostname.replace(/\.+$/, '');
+  const host = plainHost(hostname);
   return sites.some((site) => host === site || host.endsWith(`.${site}`));
 }

@@ -1,6 +1,8 @@
 // R11: the chat server: where it is, the credential, and one request to it. Both are read as the `larry` command reads
 // them, at each request, and never kept, logged or put in a message. Errors here are fixed words for that reason.
 import { readFileSync, statSync } from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import { isIPv4 } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -66,33 +68,54 @@ export function readCockpit({ env = process.env, path }) {
   return { url, token, readsNeedToken: stored.reads_need_token === true };
 }
 
-/** One GET, or a POST when there is a body. The parsed answer, or an Error whose words can be shown. */
+/**
+ * { status, text }. With node's own http rather than fetch: it follows no redirect, and with an agent of its own it takes
+ * no proxy from the environment, which would be handed the credential.
+ */
+function request(url, { method, headers, body, timeoutMs }) {
+  const { request: open, Agent } = url.startsWith('https:') ? https : http;
+  const agent = new Agent({ keepAlive: false, proxyEnv: undefined });
+  return new Promise((done, fail) => {
+    const asked = open(url, { method, headers, agent, signal: AbortSignal.timeout(timeoutMs) }, (response) => {
+      const parts = [];
+      response.on('data', (part) => parts.push(part));
+      response.on('end', () => (response.complete === false ? fail(new Error('cut short')) : done({ status: response.statusCode, text: Buffer.concat(parts).toString('utf8') })));
+      response.on('error', fail);
+    });
+    asked.on('error', fail);
+    asked.end(body);
+  });
+}
+
+/**
+ * One GET, or a POST when there is a body. The parsed answer, or an Error whose words can be shown, with `unknown` when a
+ * POST may have arrived all the same.
+ */
 export async function callCockpit({ url, token, readsNeedToken }, { path, body }, timeoutMs = body ? WRITE_TIMEOUT_MS : READ_TIMEOUT_MS) {
+  const mayHaveGone = (words) => Object.assign(new Error(words), body && { unknown: true });
   const headers = {};
   if (token && (body || readsNeedToken)) headers.authorization = `Bearer ${token}`;
   // With no credential, a write says it comes from the server's own front door, as the `larry` command does.
   if (!token && body) headers.origin = new URL(url).origin;
-  if (body) headers['content-type'] = 'application/json';
+  const sent = body && Buffer.from(JSON.stringify(body));
+  if (sent) Object.assign(headers, { 'content-type': 'application/json', 'content-length': sent.length });
   let status;
   let text;
   try {
-    const response = await fetch(url + path, {
-      method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body), redirect: 'manual', signal: AbortSignal.timeout(timeoutMs),
-    });
-    ({ status } = response);
-    text = await response.text();
+    ({ status, text } = await request(url + path, { method: body ? 'POST' : 'GET', headers, body: sent, timeoutMs }));
   } catch {
     // The reason can hold the address, and does not say for sure that nothing arrived.
-    throw new Error(body ? 'no answer from the chat server, so it may have gone. Sending it again is safe' : 'no answer from the chat server');
+    throw mayHaveGone(body ? 'no answer from the chat server, so it may have gone. Sending it again is safe' : 'no answer from the chat server');
   }
   if (status >= 300 && status < 400) throw new Error(`the chat server answered with a redirect, not followed (HTTP ${status})`);
   if (status === 401 || status === 403) throw new Error(`the chat server refused this Mac (HTTP ${status})`);
+  if (status >= 500) throw mayHaveGone(`the chat server said no (HTTP ${status})`);
   if (status < 200 || status >= 300) throw new Error(`the chat server said no (HTTP ${status})`);
-  let answer = null;
+  let answer;
   try {
     answer = JSON.parse(text);
   } catch {
-    // Said below.
+    throw mayHaveGone('the chat server\'s answer did not say ok');
   }
   if (answer?.ok !== true) throw new Error('the chat server\'s answer did not say ok');
   return answer;

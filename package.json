@@ -13,6 +13,7 @@
   "scripts": {
     "test": "node --test \"test/*.test.js\"",
     "test:e2e": "node test/e2e/run.js",
+    "test:webkit": "bun test/e2e/webkit.js",
     "host": "node tools/host.js",
     "bridge": "node tools/bridge.js",
     "ask": "node tools/ask.js"

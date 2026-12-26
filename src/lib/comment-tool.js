@@ -14,11 +14,11 @@ export function pressProblem({ url, incognito }) {
 
 /**
  * What a message from a page's tool may ask of the host, or { error }. `sender` is the browser's word for who sent it,
- * `openIn` the document a press put the tool into, and the address in the message counts only on the sender's own site.
+ * `isOpen` says that a press put the tool into that very document, and the address in the message counts only on the sender's own site.
  */
-export function toolRequest(message, sender, openIn) {
+export function toolRequest(message, sender, isOpen) {
   const no = (error) => ({ error });
-  if (!sender.tab || sender.frameId !== 0 || !openIn || sender.documentId !== openIn) return no('the comment tool is not open here');
+  if (!sender.tab || sender.frameId !== 0 || !isOpen) return no('the comment tool is not open here');
   if (sender.tab.incognito) return no('no comments in a private window');
   const { ask } = message;
   if (ask !== 'send' && ask !== 'read') return no('unknown request');

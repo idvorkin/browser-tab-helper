@@ -56,6 +56,16 @@ export function stableNodePath(execPath) {
   return cellar ? `${cellar[1]}/opt/${cellar[2]}/${cellar[3]}` : execPath;
 }
 
+export const ANY_RUNTIME = 'BROWSER_TAB_HELPER_ANY_RUNTIME';
+/**
+ * Another runtime runs this too, but may read settings of its own from the environment. Bun, for one, sends requests
+ * through the proxy an HTTP_PROXY variable names. The tests, which use stand-ins, may set the variable above.
+ */
+export function requireNode(versions = process.versions, env = process.env) {
+  const other = ['bun', 'deno', 'electron'].find((name) => versions[name]);
+  if (other && !env[ANY_RUNTIME]) throw new Error(`the native host needs Node, and this is ${other}`);
+}
+
 /**
  * Writes the manifest and a launcher beside it. The browser starts the host with a bare environment where
  * `#!/usr/bin/env node` often finds no node, so the launcher names the node running this install.
@@ -270,7 +280,7 @@ function runHost(path = socketPath()) {
     if (message.ask !== undefined) {
       // Only our own words reach the extension. Anything unforeseen could quote a path or an address.
       answerExtension(message)
-        .catch((error) => ({ ok: false, error: error.constructor === Error ? error.message : 'the native host could not do that' }))
+        .catch((error) => ({ ok: false, error: error.constructor === Error ? error.message : 'the native host could not do that', unknown: error.unknown }))
         .then((answer) => process.stdout.write(encodeFrame({ ...answer, answer: message.askId })));
       return;
     }
@@ -332,12 +342,19 @@ if (isEntryPoint(import.meta.url)) {
   const [command, ...rest] = process.argv.slice(2);
   if (command === 'install') {
     try {
+      requireNode();
       runInstall(rest);
     } catch (error) {
       console.error(error.message);
       process.exit(1);
     }
   } else if (command?.startsWith('chrome-extension://')) {
+    try {
+      requireNode();
+    } catch (error) {
+      console.error(error.message);
+      process.exit(1);
+    }
     runHost();
   } else {
     console.error(USAGE);

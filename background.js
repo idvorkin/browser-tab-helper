@@ -330,16 +330,24 @@ function closeComments() {
   return globalThis.browserTabHelperComments?.close?.() ?? { ok: true };
 }
 
-/** { tab id: the document a press put the tool into }, kept while the browser runs. */
+/**
+ * { document id: { tabId, origin } } of every document a press put the tool into, kept while the browser runs. By
+ * document, since Back brings an earlier page of the tab to life again, with its tool.
+ */
 async function openComments() {
   const { commentDocs } = await chrome.storage.session.get('commentDocs');
   return commentDocs ?? {};
 }
 
-async function setOpenComments(tabId, documentId) {
-  const { [tabId]: _, ...others } = await openComments();
-  await chrome.storage.session.set({ commentDocs: documentId ? { ...others, [tabId]: documentId } : others });
+let changingOpen = Promise.resolve();
+/** `change` gets the documents and returns what they are now. One at a time, or two presses would undo each other. */
+function changeOpenComments(change) {
+  const done = changingOpen.then(async () => chrome.storage.session.set({ commentDocs: change(await openComments()) }));
+  changingOpen = done.catch(() => {});
+  return done;
 }
+const rememberOpen = (documentId, doc) => changeOpenComments((docs) => ({ ...docs, [documentId]: doc }));
+const forgetOpen = (isGone) => changeOpenComments((docs) => Object.fromEntries(Object.entries(docs).filter(([id, doc]) => !isGone(id, doc))));
 
 /** Puts the tool into the page, or takes it away. What to say on the icon, or null. */
 async function toggleComments(tab) {
@@ -351,13 +359,20 @@ async function toggleComments(tab) {
     const [frame] = await chrome.scripting.executeScript({ target: { tabId: tab.id, documentIds: [documentId] }, ...what });
     return frame?.result;
   };
-  // A tool that is there can be taken away, whatever the block list says by now.
-  const open = (await openComments())[tab.id];
-  if (open) {
-    const out = await runIn(open, { func: closeComments }).catch(() => null); // null: that document is gone.
-    if (out?.error) return out.error;
-    await setOpenComments(tab.id, null);
-    if (out) return null;
+  const whichDocument = async () => (await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: whereAmI }))[0];
+
+  // A tool that is there can be taken away, whatever the block list says by now. The page is asked which one it is only
+  // where this tab has had the tool on this very site.
+  const docs = await openComments();
+  const { origin } = new URL(tab.url);
+  if (Object.values(docs).some((doc) => doc.tabId === tab.id && doc.origin === origin)) {
+    const { documentId } = await whichDocument();
+    if (docs[documentId]?.tabId === tab.id) {
+      const out = await runIn(documentId, { func: closeComments });
+      if (out?.error) return out.error;
+      await forgetOpen((id) => id === documentId);
+      return null;
+    }
   }
 
   // Before anything touches the page.
@@ -370,7 +385,7 @@ async function toggleComments(tab) {
   await chrome.storage.session.remove('commentSetup');
   if (siteProblem(tab.url, sites)) return 'No comments here: this site is on the block list.';
 
-  const [{ documentId, result: href }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: whereAmI });
+  const { documentId, result: href } = await whichDocument();
   const run = (what) => runIn(documentId, what);
   if (siteProblem(href, sites)) return 'No comments here: this site is on the block list.';
   const own = await run({ world: 'MAIN', func: () => typeof window.blogAnnotate?.set === 'function' });
@@ -378,11 +393,16 @@ async function toggleComments(tab) {
 
   await run({ files: ['src/content/comments.js'] });
   const ready = await run({ func: prepareComments, args: [queryNames(new URL(href).hostname)] });
+  const doc = { tabId: tab.id, origin: new URL(href).origin };
+  if (ready?.open) {
+    await rememberOpen(documentId, doc);
+    return 'The comment tool is already open here. Choose this again to take it away.';
+  }
   if (!ready?.ok) return ready?.error ?? 'The comment tool did not start on this page.';
   await run({ files: ['src/vendor/annotate.js'] });
   const shown = await run({ func: showComments });
   if (!shown?.ok) return shown?.error ?? 'The comment tool did not start on this page.';
-  await setOpenComments(tab.id, documentId);
+  await rememberOpen(documentId, doc);
   return null;
 }
 
@@ -406,13 +426,14 @@ const reading = new Map();
 
 /** A page's tool sends or reads. The page is who the browser says it is, never who the message says. */
 async function pageComment(message, sender) {
-  const { error, url, ask, what } = toolRequest(message, sender, (await openComments())[sender.tab?.id]);
+  const doc = (await openComments())[sender.documentId];
+  const { error, url, ask, what } = toolRequest(message, sender, doc !== undefined && doc.tabId === sender.tab?.id);
   if (error) return { ok: false, error };
   const run = async () => {
     const problem = siteProblem(url, await askHost('page-chat-sites'));
     if (problem) return { ok: false, error: problem };
     const { sent, ...answer } = await askHost(ask, what);
-    if (sent && ask === 'page-chat-send') answer.error += ', so it may have gone. Sending it again is safe';
+    if (sent && ask === 'page-chat-send') Object.assign(answer, { error: `${answer.error}, so it may have gone. Sending it again is safe`, unknown: true });
     return answer;
   };
   if (ask !== 'page-chat-read') return run();
@@ -431,7 +452,8 @@ chrome.contextMenus.onClicked.addListener(({ menuItemId }, tab) => {
 });
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
-  if (tabId in await openComments()) await setOpenComments(tabId, null);
+  await changingOpen;
+  if (Object.values(await openComments()).some((doc) => doc.tabId === tabId)) await forgetOpen((_, doc) => doc.tabId === tabId);
 });
 
 // ---- R5: restoring a layout ----
