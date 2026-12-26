@@ -204,7 +204,8 @@ own thread. The answers show beside the page. Not built yet.
 - With the tool on, selecting text shows a **Comment** bubble. It opens a note box with **Save** and **Send**.
   - **Save** keeps the comment on the page and sends nothing. Enter twice also saves, for dictation.
   - **Send** sends that one comment. **Send to Larry** in the corner sends every saved one on that site.
-- **Chat** in the corner opens the page's conversation: answers, and a box to write without a quote.
+- **Chat** in the corner opens the page's conversation: answers, and a box to write without a quote. There Enter, or two
+  line breaks at the end when dictating, is Send, as on the blog.
 - Escape closes the box in front and keeps its words. It does not also reach the page.
 - It is the same tool the blog uses (`annotate.js`), packed with the extension. There is no second one.
 - A page that brings its own (`window.blogAnnotate`) keeps its own. The press puts nothing there and says so.
@@ -221,7 +222,8 @@ own thread. The answers show beside the page. Not built yet.
 
 - Nothing goes out before you press Send: no address, no check that anyone is there, and no reading of the page's
   thread. Reading starts once something was sent from that page.
-- A message holds the quote, the note, the page's title and its address, and nothing else.
+- A message holds the quote, the note with its kind if one was picked (fix, cut, question…), the page's title and its
+  address, and an id of its own so a retry is recognised. Nothing else.
 - The address goes without its `#` part, without a user name or password, without the tracking params of R1, and without
   params that look like a login or a token, by name (`token`, `key`, `code`, `session`, `sig` and the like) or by value
   (long and random). When unsure, the param is dropped. A secret in the path or the title cannot be recognised: such
