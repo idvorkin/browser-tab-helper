@@ -2,12 +2,14 @@
 import { ALIAS_RULES } from './src/data/aliases.js';
 import { besidePlan } from './src/lib/beside.js';
 import { boundShortcuts, buildCard, COMMAND_ACTIONS } from './src/lib/card.js';
+import { COMMENT_PAGE, pressProblem, siteProblem, toolRequest } from './src/lib/comment-tool.js';
 import { COMMENT_ACTIONS, noAnswer } from './src/lib/comments.js';
 import { findControl, keyEvents, numberControls } from './src/lib/controls.js';
 import { compileRules, decideCard, duplicateGroups, liveMutes, MUTE_MS, redundantCount } from './src/lib/duplicates.js';
 import { sameFront, windowField } from './src/lib/front-window.js';
 import { buildLayout, planRestore, validateLayout } from './src/lib/layouts.js';
 import { normalizeUrl } from './src/lib/normalize.js';
+import { queryNames } from './src/lib/page-chat.js';
 import { pageComments, pageControls, readPlace, readSelection } from './src/lib/page-scripts.js';
 import { isPacked, reloadDecision, reopenRecord } from './src/lib/reload.js';
 import { withDefaults } from './src/lib/settings.js';
@@ -124,9 +126,9 @@ async function runCardAction(action, tabId) {
 
 chrome.commands.onCommand.addListener(async (command, tab) => {
   const action = COMMAND_ACTIONS[command];
-  if (!action) return;
+  if (!action && command !== COMMENT_PAGE) return;
   const current = tab ?? (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
-  if (current) await runCardAction(action, current.id);
+  if (current) await (action ? runCardAction(action, current.id) : pressComments(current));
 });
 
 // ---- R4: the list page and the badge ----
@@ -244,7 +246,12 @@ function connectHost() {
   if (hostPort) return;
   hostPort = chrome.runtime.connectNative(NATIVE_HOST);
   // An open native port also keeps this worker alive, which is what makes the answer take milliseconds.
-  hostPort.onMessage.addListener(async ({ type, id, details }) => {
+  hostPort.onMessage.addListener(async (message) => {
+    if (message.answer !== undefined) {
+      hostAsks.get(message.answer)?.(message);
+      return;
+    }
+    const { type, id, details } = message;
     const ask = { front: frontPage, place: frontPlace, comment: commentsOnFront, comments: commentsOnFront }[type];
     if (!ask) return;
     const answer = await ask(details ?? {}).catch((error) => {
@@ -260,8 +267,162 @@ function connectHost() {
     // Reading lastError marks it handled. A host that is not installed lands here; the next tick tries again.
     logEvent('host-disconnected', { error: chrome.runtime.lastError?.message ?? null });
     hostPort = null;
+    for (const done of [...hostAsks.values()]) done({ ok: false, error: HOST_SILENT, sent: true });
   });
 }
+
+// ---- R11: comment on any page ----
+
+const HOST_SILENT = 'the native host did not answer';
+const HOST_ASK_MS = 19_000; // Inside the 20 s the comment tool waits.
+const NOTE_MS = 6000;
+const hostAsks = new Map();
+let lastAsk = 0;
+
+/** Asks the host something. Its answer, or { ok: false, error }, with `sent` when it had left for the host. */
+async function askHost(ask, what = {}) {
+  try {
+    connectHost();
+    if (!hostPort) return { ok: false, error: 'the native host is not running' };
+    lastAsk += 1;
+    const askId = lastAsk;
+    const answer = new Promise((done) => {
+      const timer = setTimeout(() => finish({ ok: false, error: HOST_SILENT, sent: true }), HOST_ASK_MS);
+      const finish = (message) => {
+        clearTimeout(timer);
+        hostAsks.delete(askId);
+        done(message);
+      };
+      hostAsks.set(askId, finish);
+    });
+    hostPort.postMessage({ ask, askId, ...what });
+    const { answer: _, ...rest } = await answer;
+    return rest;
+  } catch {
+    return { ok: false, error: 'the native host is not running' };
+  }
+}
+
+/** Says something on the icon for a moment: for a page that gets no tool, and so nothing to say it in. */
+async function noteOnIcon(tabId, title) {
+  await chrome.action.setBadgeText({ tabId, text: '!' });
+  await chrome.action.setTitle({ tabId, title });
+  setTimeout(async () => {
+    // The tab may be gone by then.
+    await chrome.action.setBadgeText({ tabId, text: null }).catch(() => {});
+    await chrome.action.setTitle({ tabId, title: await chrome.action.getTitle({}) }).catch(() => {});
+  }, NOTE_MS);
+}
+
+// These run in the page's tab, in the extension's own script world, and name nothing from here.
+function whereAmI() {
+  return location.href;
+}
+function prepareComments(names) {
+  return globalThis.browserTabHelperComments.prepare(names);
+}
+function showComments() {
+  return globalThis.browserTabHelperComments.show();
+}
+function closeComments() {
+  // Absent once the extension has reloaded, or when an element of the page has that name.
+  return globalThis.browserTabHelperComments?.close?.() ?? { ok: true };
+}
+
+/** { tab id: the document a press put the tool into }, kept while the browser runs. */
+async function openComments() {
+  const { commentDocs } = await chrome.storage.session.get('commentDocs');
+  return commentDocs ?? {};
+}
+
+async function setOpenComments(tabId, documentId) {
+  const { [tabId]: _, ...others } = await openComments();
+  await chrome.storage.session.set({ commentDocs: documentId ? { ...others, [tabId]: documentId } : others });
+}
+
+/** Puts the tool into the page, or takes it away. What to say on the icon, or null. */
+async function toggleComments(tab) {
+  const problem = pressProblem(tab);
+  if (problem) return problem;
+
+  // Before anything touches the page. A tool that is already there can still be taken away.
+  const open = (await openComments())[tab.id];
+  const sites = await askHost('page-chat-sites');
+  const blocked = siteProblem(tab.url, sites);
+  if (!open && !sites.ok) {
+    await chrome.storage.session.set({ commentSetup: sites.error });
+    await openList();
+    return null;
+  }
+  await chrome.storage.session.remove('commentSetup');
+  if (!open && blocked) return 'No comments here: this site is on the block list.';
+
+  const [{ documentId, result: href }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: whereAmI });
+  // From here on only this one document, should the page move on meanwhile.
+  const target = { tabId: tab.id, documentIds: [documentId] };
+  const run = async (what) => (await chrome.scripting.executeScript({ target, ...what }))[0]?.result;
+  if (open === documentId) {
+    const out = await run({ func: closeComments });
+    if (out?.error) return out.error;
+    await setOpenComments(tab.id, null);
+    return null;
+  }
+  if (siteProblem(href, sites)) return 'No comments here: this site is on the block list.';
+  const own = await run({ world: 'MAIN', func: () => typeof window.blogAnnotate?.set === 'function' });
+  if (own === true) return 'This page has its own comment tool. Use that one.';
+
+  await run({ files: ['src/content/comments.js'] });
+  const ready = await run({ func: prepareComments, args: [queryNames(new URL(href).hostname)] });
+  if (!ready?.ok) return ready?.error ?? 'The comment tool did not start on this page.';
+  await run({ files: ['src/vendor/annotate.js'] });
+  const shown = await run({ func: showComments });
+  if (!shown?.ok) return shown?.error ?? 'The comment tool did not start on this page.';
+  await setOpenComments(tab.id, documentId);
+  return null;
+}
+
+const pressing = new Set();
+async function pressComments(tab) {
+  if (pressing.has(tab.id)) return;
+  pressing.add(tab.id);
+  try {
+    const note = await toggleComments(tab);
+    if (note) await noteOnIcon(tab.id, note);
+  } catch {
+    // The browser's own words quote the page's address.
+    await noteOnIcon(tab.id, 'Comments cannot be added to this page.').catch(() => {});
+  } finally {
+    pressing.delete(tab.id);
+  }
+}
+
+// A page can make the tool look for answers again and again, so the same question is asked once at a time.
+const reading = new Map();
+
+/** A page's tool sends or reads. The page is who the browser says it is, never who the message says. */
+async function pageComment(message, sender) {
+  const { error, url, ask, what } = toolRequest(message, sender, (await openComments())[sender.tab?.id]);
+  if (error) return { ok: false, error };
+  const run = async () => {
+    const problem = siteProblem(url, await askHost('page-chat-sites'));
+    if (problem) return { ok: false, error: problem };
+    const { sent, ...answer } = await askHost(ask, what);
+    if (sent && ask === 'page-chat-send') answer.error += ', so it may have gone. Sending it again is safe';
+    return answer;
+  };
+  if (ask !== 'page-chat-read') return run();
+  const key = JSON.stringify(what);
+  if (!reading.has(key)) reading.set(key, run().finally(() => reading.delete(key)));
+  return reading.get(key);
+}
+
+chrome.contextMenus.onClicked.addListener(({ menuItemId }, tab) => {
+  if (menuItemId === COMMENT_PAGE && tab) pressComments(tab);
+});
+
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  if (tabId in await openComments()) await setOpenComments(tabId, null);
+});
 
 // ---- R5: restoring a layout ----
 
@@ -328,6 +489,7 @@ async function currentLayout() {
 // ---- Messages from the banner, the Docs script and the page ----
 
 const MESSAGE_HANDLERS = {
+  'page-comment': (message, sender) => pageComment(message, sender),
   'card-action': (message, sender) => runCardAction(message.action, sender.tab?.id),
   'doc-tab': async ({ url, name }) => {
     const { docTabs } = await chrome.storage.local.get('docTabs');
@@ -623,10 +785,14 @@ chrome.alarms.onAlarm.addListener(async ({ name }) => {
   await pollBridge();
 });
 
-// Chrome only starts a worker for an event it has a listener for. These do nothing but ensure it runs, and so runs
-// start() below, when the browser starts and after a reload, rather than at the next tab event.
+// Chrome only starts a worker for an event it has a listener for. The first does nothing but ensure it runs, and so runs
+// start() below, when the browser starts rather than at the next tab event. The second does so after a reload too.
 chrome.runtime.onStartup.addListener(() => {});
-chrome.runtime.onInstalled.addListener(() => {});
+chrome.runtime.onInstalled.addListener(async () => {
+  // Chrome keeps the entry between runs of the worker.
+  await chrome.contextMenus.removeAll();
+  chrome.contextMenus.create({ id: COMMENT_PAGE, title: 'Comment on this page', contexts: ['action'] });
+});
 
 async function start() {
   if (!(await chrome.alarms.get(TICK_ALARM))) {

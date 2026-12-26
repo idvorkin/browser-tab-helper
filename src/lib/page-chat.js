@@ -11,12 +11,17 @@ const ANSWER_MAX_BYTES = 900_000;
 
 const isOn = (host, site) => host === site || host.endsWith(`.${site}`);
 
+/** The query names that say which page it is, on this host. */
+export function queryNames(host) {
+  return PAGE_QUERY.find(({ site }) => isOn(host, site))?.names ?? [];
+}
+
 /** { url, keepQuery } for a web page, or null for anything else. */
 export function pageAddress(raw) {
   if (typeof raw !== 'string' || !URL.canParse(raw)) return null;
   const page = new URL(raw);
   if (page.protocol !== 'http:' && page.protocol !== 'https:') return null;
-  const names = PAGE_QUERY.find(({ site }) => isOn(page.hostname, site))?.names ?? [];
+  const names = queryNames(page.hostname);
   const keepQuery = names.filter((name) => page.searchParams.has(name));
   const query = new URLSearchParams(keepQuery.map((name) => [name, page.searchParams.get(name)])).toString();
   return { url: `${page.origin}${page.pathname}${query && `?${query}`}`, keepQuery };

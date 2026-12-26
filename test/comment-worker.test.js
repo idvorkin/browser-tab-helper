@@ -1,0 +1,244 @@
+// R11: the worker's half, for real: background.js itself, on a stand-in for the browser's own calls and the host.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const SETUP = 'commentSetup';
+const event = () => {
+  const heard = [];
+  return { addListener: (fn) => heard.push(fn), fire: (...args) => heard.map((fn) => fn(...args)) };
+};
+const area = () => {
+  const held = {};
+  return {
+    held,
+    get: async (keys) => Object.fromEntries((typeof keys === 'string' ? [keys] : keys ?? Object.keys(held)).filter((key) => key in held).map((key) => [key, structuredClone(held[key])])),
+    set: async (values) => { Object.assign(held, structuredClone(values)); },
+    remove: async (key) => { for (const name of [key].flat()) delete held[name]; },
+  };
+};
+
+const world = { tabs: new Map(), scripts: [], created: [], badges: [], titles: [], menus: [], asked: [], host: null, page: {} };
+let port = null;
+const chrome = {
+  runtime: {
+    id: 'ours', lastError: null, getURL: (path) => `chrome-extension://ours/${path}`, getManifest: () => ({ version: '1', update_url: 'x' }),
+    onMessage: event(), onStartup: event(), onInstalled: event(),
+    connectNative: () => {
+      if (!world.host) throw new Error('no host');
+      const mine = { onMessage: event(), onDisconnect: event() };
+      mine.postMessage = (message) => {
+        if (message.ask === undefined) return;
+        world.asked.push(message);
+        Promise.resolve(world.host(message)).then((answer) => answer && mine.onMessage.fire({ ...answer, answer: message.askId }));
+      };
+      port = mine;
+      return mine;
+    },
+  },
+  storage: { local: area(), session: area(), onChanged: event() },
+  alarms: { get: async () => ({}), create: async () => {}, onAlarm: event() },
+  action: {
+    onClicked: event(), getTitle: async () => 'All tabs', setBadgeBackgroundColor: async () => {},
+    setBadgeText: async (what) => { world.badges.push(what); }, setTitle: async (what) => { world.titles.push(what); },
+  },
+  commands: { onCommand: event(), getAll: async () => [] },
+  contextMenus: { onClicked: event(), create: (item) => world.menus.push(item), removeAll: async () => { world.menus.length = 0; } },
+  tabs: {
+    onUpdated: event(), onCreated: event(), onRemoved: event(), onReplaced: event(),
+    query: async ({ url } = {}) => (url ? [] : [...world.tabs.values()]), get: async (id) => world.tabs.get(id),
+    create: async (what) => { world.created.push(what.url); return { id: 99, windowId: 1 }; }, update: async () => {}, remove: async () => {},
+  },
+  windows: { update: async () => {}, getAll: async () => [] },
+  scripting: {
+    executeScript: async (what) => {
+      if (world.page.refuses) throw new Error('Cannot access contents of url https://private.example/tok3n');
+      const kind = what.files?.[0] ?? (what.world === 'MAIN' ? 'main-probe' : what.func.name);
+      world.scripts.push({ kind, target: what.target, args: what.args });
+      const result = { 'main-probe': world.page.own ?? false, whereAmI: world.page.href ?? world.tabs.get(what.target.tabId)?.url }[kind]
+        ?? world.page.results?.[kind] ?? { ok: true };
+      return [{ frameId: 0, documentId: world.page.documentId ?? 'doc1', result }];
+    },
+  },
+};
+globalThis.chrome = chrome;
+world.host = () => null;
+await import('../background.js');
+const settle = () => new Promise((done) => setTimeout(done, 25));
+await settle();
+
+const SITES = { ok: true, sites: ['work.example'] };
+const start = async ({ url = 'https://a.test/story?session=tok3n', host = ({ ask }) => (ask === 'page-chat-sites' ? SITES : { ok: true, messages: [], receipts: {} }), page = {}, ...tab } = {}) => {
+  Object.assign(world, { tabs: new Map([[7, { id: 7, windowId: 1, active: true, title: 'T', url, incognito: false, ...tab }]]), host, page });
+  for (const list of ['scripts', 'created', 'badges', 'titles', 'asked']) world[list] = [];
+  for (const key of Object.keys(chrome.storage.session.held)) delete chrome.storage.session.held[key];
+  if (!port) { chrome.alarms.onAlarm.fire({ name: 'tick' }); await settle(); }
+};
+const press = async () => {
+  chrome.contextMenus.onClicked.fire({ menuItemId: 'comment-page' }, world.tabs.get(7));
+  await settle();
+};
+const kinds = () => world.scripts.map(({ kind }) => kind);
+const send = (message, sender = {}) => new Promise((done) => {
+  const from = { id: 'ours', url: 'https://a.test/other', frameId: 0, documentId: 'doc1', tab: world.tabs.get(7), ...sender };
+  chrome.runtime.onMessage.fire({ type: 'page-comment', ...message }, from, done);
+});
+const NOTE = { ask: 'send', page_url: 'https://a.test/story', title: 'T', text: 'words', id: 'blog-1234abcd' };
+const toServer = () => world.asked.filter(({ ask }) => ask !== 'page-chat-sites');
+
+test('the icon has one right-click entry, and a plain click is still the list', async () => {
+  chrome.runtime.onInstalled.fire({});
+  await settle();
+  assert.deepEqual(world.menus, [{ id: 'comment-page', title: 'Comment on this page', contexts: ['action'] }]);
+  await start();
+  chrome.action.onClicked.fire(world.tabs.get(7));
+  await settle();
+  assert.deepEqual([world.created, kinds()], [['chrome-extension://ours/src/page/list.html'], []]);
+});
+
+test('a press puts the tool into that one document, and the command does the same', async () => {
+  for (const go of [press, async () => { chrome.commands.onCommand.fire('comment-page', world.tabs.get(7)); await settle(); }]) {
+    await start({ url: 'https://news.ycombinator.com/item?id=1' });
+    await go();
+    assert.deepEqual(kinds(), ['whereAmI', 'main-probe', 'src/content/comments.js', 'prepareComments', 'src/vendor/annotate.js', 'showComments']);
+    for (const { target } of world.scripts.slice(1)) assert.deepEqual(target, { tabId: 7, documentIds: ['doc1'] });
+    assert.deepEqual(world.scripts[3].args, [['id']]);
+    assert.deepEqual(toServer(), [], 'nothing is sent or read by a press');
+  }
+});
+
+test('a second press takes it away, whatever the host says by then', async () => {
+  await start();
+  await press();
+  world.scripts = [];
+  world.host = () => ({ ok: false, error: 'gone' });
+  await press();
+  assert.deepEqual(kinds(), ['whereAmI', 'closeComments']);
+  world.scripts = [];
+  world.host = () => SITES;
+  await press();
+  assert.equal(kinds().length, 6, 'and a third puts it back');
+});
+
+test('a tool that would lose words stays, and the icon says why', async () => {
+  await start();
+  await press();
+  world.page.results = { closeComments: { error: 'Not closed: send it first.' } };
+  await press();
+  assert.match(world.titles[0].title, /Not closed/);
+  world.scripts = [];
+  world.page.results = {};
+  await press();
+  assert.deepEqual(kinds(), ['whereAmI', 'closeComments']);
+});
+
+test('nothing is put into a private window, a page that is no web page, or a blocked site', async () => {
+  for (const [tab, why] of [
+    [{ incognito: true }, /private/], [{ url: 'edge://settings' }, /web pages/], [{ url: 'file:///x' }, /web pages/], [{ url: '' }, /web pages/],
+    [{ url: 'https://a.work.example/' }, /block list/],
+  ]) {
+    await start(tab);
+    await press();
+    assert.deepEqual([kinds(), world.created], [[], []], JSON.stringify(tab));
+    assert.match(world.titles[0].title, why);
+    assert.deepEqual(world.badges.find(({ text }) => text === '!')?.tabId, 7);
+  }
+});
+
+test('a page that moved on to a blocked site during the check gets nothing', async () => {
+  await start({ page: { href: 'https://work.example/' } });
+  await press();
+  assert.deepEqual(kinds(), ['whereAmI']);
+});
+
+test('a page with its own comment tool keeps it, and a page that refuses scripts says so without its address', async () => {
+  await start({ page: { own: true } });
+  await press();
+  assert.deepEqual(kinds(), ['whereAmI', 'main-probe']);
+  assert.match(world.titles[0].title, /its own/);
+  await start({ page: { refuses: true } });
+  await press();
+  assert.match(world.titles[0].title, /cannot be added/);
+  assert.doesNotMatch(JSON.stringify(world.titles), /tok3n/);
+});
+
+test('without a usable block list the press opens the list page with the reason, and touches nothing', async () => {
+  await start({ host: () => ({ ok: false, error: 'the block list is empty' }) });
+  await press();
+  assert.deepEqual(kinds(), []);
+  assert.equal(world.created.length, 1);
+  assert.equal(chrome.storage.session.held[SETUP], 'the block list is empty');
+  await start();
+  chrome.storage.session.held[SETUP] = 'old';
+  await press();
+  assert.equal(chrome.storage.session.held[SETUP], undefined, 'gone once it works');
+});
+
+test('a send goes on as the page the browser says it is, cut down', async () => {
+  await start();
+  await press();
+  assert.deepEqual(await send({ ...NOTE, page_url: 'https://a.test/story?session=tok3n#tok3n', extra: 'tok3n' }), { ok: true, messages: [], receipts: {} });
+  const [{ askId, ...asked }] = toServer();
+  assert.deepEqual(asked, { ask: 'page-chat-send', page_url: 'https://a.test/story', title: 'T', text: 'words', id: 'blog-1234abcd' });
+  await send({ ask: 'read', page: 'https://a.test/story?session=tok3n', after: 'm1' });
+  assert.deepEqual({ ...toServer()[1], askId: 0 }, { ask: 'page-chat-read', page: 'https://a.test/story', after: 'm1', askId: 0 });
+});
+
+test('nothing goes on from another site\'s name, a frame, a private window, another document, or a tab without a press', async () => {
+  await start();
+  assert.equal((await send(NOTE)).ok, false, 'no press yet');
+  await press();
+  for (const [message, sender] of [
+    [{ page_url: 'https://b.test/story' }, {}], [{ page_url: 'http://a.test/story' }, {}], [{ page_url: undefined }, {}], [{ page_url: 'nonsense' }, {}],
+    [{}, { frameId: 3 }], [{}, { tab: undefined }], [{}, { documentId: 'doc2' }], [{}, { tab: { ...world.tabs.get(7), incognito: true } }],
+    [{ ask: 'sites' }, {}], [{ ask: 'read', page: 'https://b.test/' }, {}],
+  ]) {
+    const out = await send({ ...NOTE, ...message }, sender);
+    assert.equal(out.ok, false, JSON.stringify([message, sender]));
+  }
+  assert.deepEqual(toServer(), []);
+  let answered = false;
+  chrome.runtime.onMessage.fire({ type: 'page-comment', ...NOTE }, { id: 'another extension', tab: world.tabs.get(7) }, () => { answered = true; });
+  await settle();
+  assert.deepEqual([toServer(), answered], [[], false]);
+});
+
+test('a site blocked since the press sends and reads nothing more', async () => {
+  await start();
+  await press();
+  world.host = () => ({ ok: true, sites: ['a.test'] });
+  assert.match((await send(NOTE)).error, /block list/);
+  assert.match((await send({ ask: 'read', page: 'https://a.test/story' })).error, /block list/);
+  world.host = () => ({ ok: false, error: 'there is no block list yet' });
+  assert.match((await send(NOTE)).error, /no block list/);
+  assert.deepEqual(toServer(), []);
+});
+
+test('a page that hurries the reading gets one read at a time', async () => {
+  await start();
+  await press();
+  let release;
+  world.host = ({ ask }) => (ask === 'page-chat-sites' ? SITES : new Promise((done) => { release = () => done({ ok: true, messages: [], receipts: {} }); }));
+  const all = Array.from({ length: 20 }, () => send({ ask: 'read', page: 'https://a.test/story' }));
+  await settle();
+  release();
+  assert.equal((await Promise.all(all)).every(({ ok }) => ok), true);
+  assert.equal(toServer().length, 1);
+});
+
+test('a host that goes away ends the wait: a send may have gone, and is not tried again', async () => {
+  await start();
+  await press();
+  world.host = ({ ask }) => (ask === 'page-chat-sites' ? SITES : null);
+  const waiting = send(NOTE);
+  await settle();
+  const gone = port;
+  port = null;
+  gone.onDisconnect.fire();
+  assert.match((await waiting).error, /may have gone.*safe/);
+  assert.equal(toServer().length, 1);
+  world.host = null;
+  const out = await send(NOTE);
+  assert.equal(out.ok, false);
+  assert.match(out.error, /native host/);
+  assert.doesNotMatch(out.error, /may have gone/, 'nothing left this time');
+});
