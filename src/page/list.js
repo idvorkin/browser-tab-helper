@@ -663,6 +663,17 @@ $('open-section').addEventListener('click', () => report('Open section', async (
   });
 }));
 
+// ---- R11: how to set comments up, after a press that could not start them ----
+
+async function renderCommentSetup() {
+  const { commentSetup } = await chrome.storage.session.get('commentSetup');
+  $('comment-setup').hidden = !commentSetup;
+  $('comment-problem').textContent = commentSetup ?? '';
+}
+$('comment-setup-close').addEventListener('click', () => chrome.storage.session.remove('commentSetup'));
+chrome.storage.session.onChanged.addListener(renderCommentSetup);
+renderCommentSetup();
+
 // ---- Keys ----
 
 document.addEventListener('keydown', (event) => {

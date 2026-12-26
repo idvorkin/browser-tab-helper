@@ -306,11 +306,13 @@ async function main() {
   const sock = join(root, 'host.sock');
   const logPath = join(root, 'events.jsonl');
   const commentOrigins = join(root, 'comment-origins.json');
+  const commentBlock = join(root, 'comment-block.json');
+  const chatConfig = join(root, 'chat-config.json');
   const expectedId = extensionIdForPath(CHECKOUT);
   installHost({ dir: join(userDataDir, 'NativeMessagingHosts'), extensionId: expectedId });
 
   const { server, base } = await startPages();
-  const browser = await Browser.launch({ extensionDir: CHECKOUT, userDataDir, env: { BROWSER_TAB_HELPER_SOCK: sock, BROWSER_TAB_HELPER_COMMENT_ORIGINS: commentOrigins } });
+  const browser = await Browser.launch({ extensionDir: CHECKOUT, userDataDir, env: { BROWSER_TAB_HELPER_SOCK: sock, BROWSER_TAB_HELPER_COMMENT_ORIGINS: commentOrigins, BROWSER_TAB_HELPER_COMMENT_BLOCK: commentBlock, BROWSER_TAB_HELPER_CHAT_CONFIG: chatConfig, LARRY_COCKPIT_URL: '', LARRY_COCKPIT_TOKEN: '' } });
 
   let sw;
   const inWorker = (expression) => browser.evalIn(sw.session, `(async () => { ${expression} })()`);
@@ -1216,6 +1218,75 @@ async function main() {
       const answer = await act('send');
       ok(error.test(answer.error), `${path}: ${JSON.stringify(answer)}`);
       equal([sentComments.length, (await act('list')).comments.length], [1, 1], path);
+    }
+  });
+
+  await check('R11 the right-click entry puts the comment tool into a strict page, sends once through the host, and takes it away', async () => {
+    const chats = [];
+    const chat = http.createServer((req, res) => {
+      let posted = '';
+      req.on('data', (chunk) => { posted += chunk; });
+      req.on('end', () => {
+        chats.push({ method: req.method, url: req.url, body: posted && JSON.parse(posted) });
+        res.end(JSON.stringify({ ok: true, messages: [], receipts: {} }));
+      });
+    });
+    await new Promise((done) => chat.listen(0, '127.0.0.1', done));
+    try {
+      writeFileSync(chatConfig, JSON.stringify({ url: `http://127.0.0.1:${chat.address().port}`, token: 'stand-in' }), { mode: 0o600 });
+      const tab = await open('/csp-comment?session=tok3n');
+      const session = await browser.page(`${base}/csp-comment?session=tok3n`);
+      await until('the page', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
+      const choose = () => inWorker(`chrome.contextMenus.onClicked.dispatch({ menuItemId: 'comment-page' }, await chrome.tabs.get(${tab}))`);
+      const host = () => browser.evalIn(session, "Boolean(document.getElementById('browser-tab-helper-comments'))");
+      // The tool's root is closed to the page, so this looks from the extension's own script world.
+      const inTool = (what) => inWorker(`return (await chrome.scripting.executeScript({ target: { tabId: ${tab} }, args: [${JSON.stringify(what)}], func: ([id, get]) => {
+        const node = window.annotateRoot?.querySelector('#' + id);
+        if (!node) return null;
+        const box = node.getBoundingClientRect();
+        return get === 'at' ? (box.width ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null) : node.value;
+      } }))[0].result`);
+      const click = async (id) => {
+        const { x, y } = await until(id, () => inTool([id, 'at']));
+        for (const type of ['mousePressed', 'mouseReleased']) await browser.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, session);
+      };
+
+      await choose();
+      await until('the set-up words', () => inWorker("return Boolean((await chrome.storage.session.get('commentSetup')).commentSetup)"));
+      equal(await host(), false, 'nothing without a block list');
+
+      writeFileSync(commentBlock, JSON.stringify(['127.0.0.1']));
+      await choose();
+      await sleep(500);
+      equal(await host(), false, 'nothing on a blocked site');
+
+      writeFileSync(commentBlock, JSON.stringify(['work.example']));
+      await browser.send('Page.bringToFront', {}, session);
+      await choose();
+      await until('the tool', host);
+      await browser.evalIn(session, "getSelection().selectAllChildren(document.getElementById('text'))");
+      await click('blog-annot-btn');
+      await until('the note box', async () => (await inTool(['blog-annot-text', 'value'])) !== null);
+      await browser.send('Input.insertText', { text: 'needs an example' }, session);
+      equal(await inTool(['blog-annot-text', 'value']), 'needs an example');
+      equal(await browser.evalIn(session, "[document.documentElement.outerHTML.includes('needs an example'), localStorage.length, typeof window.blogAnnotate, typeof window.annotateTransport]"),
+        [false, 0, 'undefined', 'undefined'], 'what the page can look up');
+      // For the open question of whether a page can find the tool's words through the browser's own search.
+      equal(await browser.evalIn(session, "[window.find('Send to Larry', false, false, true), String(getSelection()).includes('Larry')]"), [false, false], 'window.find');
+      equal(chats, [], 'nothing before Send');
+      await click('blog-annot-send-one');
+      await until('the comment', () => chats.some(({ method }) => method === 'POST'));
+      await sleep(300);
+      const [{ body }, ...more] = chats.filter(({ method }) => method === 'POST');
+      equal(more, [], 'sent once');
+      equal([body.page_url, body.text.includes('needs an example')], [`${base}/csp-comment`, true]);
+      ok(!JSON.stringify(chats).includes('tok3n'), 'no token');
+
+      await choose();
+      await until('the tool goes', async () => !(await host()));
+    } finally {
+      chat.closeAllConnections();
+      chat.close();
     }
   });
 

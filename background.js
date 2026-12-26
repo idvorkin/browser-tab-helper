@@ -345,28 +345,32 @@ async function toggleComments(tab) {
   const problem = pressProblem(tab);
   if (problem) return problem;
 
-  // Before anything touches the page. A tool that is already there can still be taken away.
+  // Always only one document, should the tab move on meanwhile.
+  const runIn = async (documentId, what) => {
+    const [frame] = await chrome.scripting.executeScript({ target: { tabId: tab.id, documentIds: [documentId] }, ...what });
+    return frame?.result;
+  };
+  // A tool that is there can be taken away, whatever the block list says by now.
   const open = (await openComments())[tab.id];
+  if (open) {
+    const out = await runIn(open, { func: closeComments }).catch(() => null); // null: that document is gone.
+    if (out?.error) return out.error;
+    await setOpenComments(tab.id, null);
+    if (out) return null;
+  }
+
+  // Before anything touches the page.
   const sites = await askHost('page-chat-sites');
-  const blocked = siteProblem(tab.url, sites);
-  if (!open && !sites.ok) {
+  if (!sites.ok) {
     await chrome.storage.session.set({ commentSetup: sites.error });
     await openList();
     return null;
   }
   await chrome.storage.session.remove('commentSetup');
-  if (!open && blocked) return 'No comments here: this site is on the block list.';
+  if (siteProblem(tab.url, sites)) return 'No comments here: this site is on the block list.';
 
   const [{ documentId, result: href }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: whereAmI });
-  // From here on only this one document, should the page move on meanwhile.
-  const target = { tabId: tab.id, documentIds: [documentId] };
-  const run = async (what) => (await chrome.scripting.executeScript({ target, ...what }))[0]?.result;
-  if (open === documentId) {
-    const out = await run({ func: closeComments });
-    if (out?.error) return out.error;
-    await setOpenComments(tab.id, null);
-    return null;
-  }
+  const run = (what) => runIn(documentId, what);
   if (siteProblem(href, sites)) return 'No comments here: this site is on the block list.';
   const own = await run({ world: 'MAIN', func: () => typeof window.blogAnnotate?.set === 'function' });
   if (own === true) return 'This page has its own comment tool. Use that one.';

@@ -5,7 +5,8 @@
   if (typeof globalThis.browserTabHelperComments?.prepare === 'function') return;
 
   const HOST_ID = 'browser-tab-helper-comments';
-  const PREFIX = `comments:${location.origin}:`;
+  // The bar ends the site's name, so that no port or longer name begins with it.
+  const PREFIX = `comments|${location.origin}|`;
   const RELOAD = 'The extension was reloaded. Copy your words, then reload this page.';
   // The comment tool reads storage at once, the extension's storage answers later: so a copy here, written through.
   const words = new Map();
@@ -82,8 +83,8 @@
 
   globalThis.browserTabHelperComments = {
     async prepare(names) {
-      if (host) return { ok: true };
       if (document.getElementById(HOST_ID)) return { ok: false, error: RELOAD };
+      chrome.storage.onChanged.removeListener(onChanged); // From a try that got no further.
       const stored = await chrome.storage.local.get(null);
       for (const [name, value] of Object.entries(stored)) {
         const key = name.startsWith(PREFIX) ? name.slice(PREFIX.length) : null;
@@ -93,7 +94,9 @@
       host = document.createElement('div');
       host.id = HOST_ID;
       // Not selectable: a page can read what is selected, and this may be an answer.
-      host.style.cssText = 'all: initial; position: absolute; top: 0; left: 0; z-index: 2147483647; -webkit-user-select: none; user-select: none';
+      // Important: or the page's own rules could hide it, or put its Send under a click meant for something else.
+      host.style.cssText = ['all: initial', 'position: absolute', 'top: 0', 'left: 0', 'z-index: 2147483647', '-webkit-user-select: none', 'user-select: none']
+        .map((rule) => `${rule} !important`).join('; ');
       window.annotateRoot = host.attachShadow({ mode: 'closed' });
       window.annotateTransport = {
         send: ({ page_url, title, text, id }) => ask({ ask: 'send', page_url, title, text, id }),

@@ -56,7 +56,9 @@ test('the tool gets a closed root, an own way to send, and its host only once it
   it.boot();
   assert.equal(it.tool.show().ok, true);
   assert.equal(it.state.attached.length, 1);
-  assert.match(it.state.attached[0].style.cssText, /user-select: *none/);
+  const rules = it.state.attached[0].style.cssText.split(';').map((rule) => rule.trim()).filter(Boolean);
+  assert.ok(rules.includes('user-select: none !important'));
+  assert.deepEqual(rules.filter((rule) => !rule.endsWith('!important')), [], 'the page\'s styles cannot hide it or move it');
   assert.equal(it.context.annotateRoot.closed, true);
   await it.tool.close();
   assert.equal(it.state.attached.length, 0);
@@ -77,7 +79,7 @@ test('the address it gives is the one the worker and host would send', async () 
 });
 
 test('words are kept per site in the extension\'s storage, and a second opening has them', async () => {
-  const it = page({ held: { 'comments:https://b.test:draft': 'other site', settings: { a: 1 } } });
+  const it = page({ held: { 'comments|https://b.test|draft': 'other site', settings: { a: 1 } } });
   await it.open();
   const { storage } = it.context.annotateTransport;
   assert.deepEqual([storage.length, storage.getItem('settings')], [0, null]);
@@ -85,22 +87,28 @@ test('words are kept per site in the extension\'s storage, and a second opening 
   storage.setItem('draft', 'two');
   assert.deepEqual([storage.getItem('draft'), storage.length, storage.key(0), storage.key(5)], ['two', 1, 'draft', null]);
   assert.deepEqual({ ...(await it.tool.close()) }, { ok: true });
-  assert.equal(it.state.held['comments:https://a.test:draft'], 'two');
+  assert.equal(it.state.held['comments|https://a.test|draft'], 'two');
   const again = page({ held: it.state.held });
   await again.open();
   assert.equal(again.context.annotateTransport.storage.getItem('draft'), 'two');
   again.context.annotateTransport.storage.removeItem('draft');
   await again.tool.close();
-  assert.deepEqual(Object.keys(it.state.held), ['comments:https://b.test:draft', 'settings']);
+  assert.deepEqual(Object.keys(it.state.held), ['comments|https://b.test|draft', 'settings']);
+});
+
+test('another port of the same host is another site', async () => {
+  const it = page({ held: { 'comments|https://a.test:8080|draft': 'not here' } });
+  await it.open();
+  assert.equal(it.context.annotateTransport.storage.length, 0);
 });
 
 test('what another tab on the site saves is here too', async () => {
   const it = page();
   await it.open();
   const { storage } = it.context.annotateTransport;
-  it.changed({ 'comments:https://a.test:list': { newValue: '[1]' }, 'comments:https://b.test:list': { newValue: 'no' } });
+  it.changed({ 'comments|https://a.test|list': { newValue: '[1]' }, 'comments|https://b.test|list': { newValue: 'no' } });
   assert.equal(storage.getItem('list'), '[1]');
-  it.changed({ 'comments:https://a.test:list': {} });
+  it.changed({ 'comments|https://a.test|list': {} });
   assert.equal(storage.getItem('list'), null);
 });
 
@@ -115,7 +123,7 @@ test('words that could not be stored are not thrown away: close says so, and the
   assert.equal(it.context.annotateTransport.storage.getItem('draft'), 'words 2');
   it.state.fails = false;
   assert.equal((await it.tool.close()).ok, true, 'tried again');
-  assert.equal(it.state.held['comments:https://a.test:draft'], 'words 2');
+  assert.equal(it.state.held['comments|https://a.test|draft'], 'words 2');
 });
 
 test('a tool that will not close stays', async () => {

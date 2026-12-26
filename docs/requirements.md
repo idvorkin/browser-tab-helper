@@ -234,12 +234,13 @@ own thread. The answers show beside the page.
   be recognised: such sites belong on the block list.
 - Sending and reading go through the native host. The page never holds the chat server's address or credential, and
   neither does the extension: the host reads both when needed, from where the `larry` command keeps them.
-- The page cannot read the comments, the drafts or the answers: the tool draws in a closed shadow root and keeps its
+- The page cannot look up the comments, the drafts or the answers: the tool draws in a closed shadow root and keeps its
   words in the extension's own storage, never the site's. That storage is on this Mac, in the browser's profile, until
   the comment is sent or discarded.
 - Answers cannot be selected or copied, only their links opened: selected text is something a page may be able to read.
-- What a page can still notice: that something was added to it, which words are highlighted, and, if it listens for keys
-  before anyone else, the keys pressed while you type.
+- What a page can still notice: that something was added to it, and which words are highlighted. **A page made to listen
+  can also hear what is typed, dictated or pasted into the tool while you write it.** It can put words of its own into
+  the box that has the cursor, where you see them before you send. It cannot press Send.
 - Never in a private window, even when the extension is allowed there.
 
 **The block list**

@@ -173,6 +173,32 @@ script is added to every page.
 **When the socket is missing**, the host is not installed or Edge is not running. Callers should fall back to
 AppleScript for the title and URL, and say to run `node tools/host.js install`.
 
+## Comment on any page
+
+Right-click the toolbar icon and choose **Comment on this page**. Highlight words, write, press **Send**, and the comment
+goes to your agent's chat, on that page's own thread. The answers show under **Chat** in the corner. Choose it again to
+take the tool away; what you typed is kept. It has no default key: set one at `edge://extensions/shortcuts`.
+
+It is off everywhere until both of these are there:
+
+1. The native host (above), on a Mac where the `larry` command is set up. The host reads the chat's address and credential
+   from that command's settings when it sends, and gives them to nobody.
+2. A block list: a JSON list of the sites where the tool must never start. Each name covers its subdomains. It is not in
+   this repo, and an empty or broken list counts as none.
+
+   ```json
+   ["work.example", "bank.example"]
+   ```
+
+   in `~/Library/Application Support/browser-tab-helper/comment-block.json`.
+
+Nothing leaves before you press Send. Then it is the quote, the note, the page's title and its address, without the `#`
+part and without its query, except the names listed in `src/data/page-query.js` (a video's `v`). It never starts in a
+private window. A page can watch what is typed into it, so do not write into this box what the page must not know.
+
+The tool is the blog's own, packed in `src/vendor/annotate.js`. To take a newer one:
+`node tools/update-annotate.js <blog checkout> [commit]`.
+
 ## The bridge: local tools drive the browser
 
 Off unless switched on at the bottom of the list page. A service worker cannot listen on a port, so the extension is the

@@ -51,6 +51,8 @@ const chrome = {
   windows: { update: async () => {}, getAll: async () => [] },
   scripting: {
     executeScript: async (what) => {
+      const [wanted] = what.target.documentIds ?? [];
+      if (wanted && wanted !== (world.page.documentId ?? 'doc1')) throw new Error('No document with id');
       if (world.page.refuses) throw new Error('Cannot access contents of url https://private.example/tok3n');
       const kind = what.files?.[0] ?? (what.world === 'MAIN' ? 'main-probe' : what.func.name);
       world.scripts.push({ kind, target: what.target, args: what.args });
@@ -112,11 +114,24 @@ test('a second press takes it away, whatever the host says by then', async () =>
   world.scripts = [];
   world.host = () => ({ ok: false, error: 'gone' });
   await press();
-  assert.deepEqual(kinds(), ['whereAmI', 'closeComments']);
+  assert.deepEqual(kinds(), ['closeComments']);
   world.scripts = [];
   world.host = () => SITES;
   await press();
   assert.equal(kinds().length, 6, 'and a third puts it back');
+});
+
+test('after the tab moved on, a press is a first one, with every check before anything runs there', async () => {
+  await start();
+  await press();
+  Object.assign(world, { scripts: [], page: { documentId: 'doc2' } });
+  await press();
+  assert.equal(kinds().length, 6);
+  Object.assign(world, { scripts: [], page: { documentId: 'doc3' } });
+  world.tabs.get(7).url = 'https://work.example/';
+  await press();
+  assert.deepEqual(kinds(), []);
+  assert.match(world.titles.at(-1).title, /block list/);
 });
 
 test('a tool that would lose words stays, and the icon says why', async () => {
@@ -128,7 +143,7 @@ test('a tool that would lose words stays, and the icon says why', async () => {
   world.scripts = [];
   world.page.results = {};
   await press();
-  assert.deepEqual(kinds(), ['whereAmI', 'closeComments']);
+  assert.deepEqual(kinds(), ['closeComments']);
 });
 
 test('nothing is put into a private window, a page that is no web page, or a blocked site', async () => {
