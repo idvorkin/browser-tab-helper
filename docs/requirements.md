@@ -107,6 +107,8 @@ shows the format.
 - Restore matches open tabs by normalized URL, never by title, and moves them into place instead of opening a second copy.
 - Restore opens nothing if the file has any error, such as an unknown colour or a non-http URL. A URL must be a string. A
   test validates every file in `layouts/`.
+- A tab that closes while restore runs is opened again from its URL. A tab or group that still cannot be placed is named
+  in the result, and the rest carries on.
 
 ## R6. Sections: share and open one tab group
 
