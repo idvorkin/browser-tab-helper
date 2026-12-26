@@ -203,7 +203,7 @@ own thread. The answers show beside the page. Not built yet.
 - The tool never comes by itself: not on a page load, not after a reload, not in another tab.
 - With the tool on, selecting text shows a **Comment** bubble. It opens a note box with **Save** and **Send**.
   - **Save** keeps the comment on the page and sends nothing. Enter twice also saves, for dictation.
-  - **Send** sends that one comment. **Send to Larry** in the corner sends every saved one on that site.
+  - **Send** sends that one comment. **Send to Larry** in the corner sends every saved one on this page.
 - **Chat** in the corner opens the page's conversation: answers, and a box to write without a quote. There Enter, or two
   line breaks at the end when dictating, is Send, as on the blog.
 - Escape closes the box in front and keeps its words. It does not also reach the page.
@@ -224,10 +224,10 @@ own thread. The answers show beside the page. Not built yet.
   thread. Reading starts once something was sent from that page.
 - A message holds the quote, the note with its kind if one was picked (fix, cut, question…), the page's title and its
   address, and an id of its own so a retry is recognised. Nothing else.
-- The address goes without its `#` part, without a user name or password, without the tracking params of R1, and without
-  params that look like a login or a token, by name (`token`, `key`, `code`, `session`, `sig` and the like) or by value
-  (long and random). When unsure, the param is dropped. A secret in the path or the title cannot be recognised: such
-  sites belong on the block list.
+- The address goes without its `#` part, a user name or password, and its whole query. The only exception is a short
+  list of sites whose query says which page it is, such as a video's id, and there only the listed names stay. Anything
+  not on the list is dropped, so nobody has to guess what looks like a login. A secret in the path or the title cannot
+  be recognised: such sites belong on the block list.
 - Sending and reading go through the native host. The page never holds the chat server's address or credential, and
   neither does the extension: the host reads both when needed, from where the `larry` command keeps them.
 - The page cannot read the comments, the drafts or the answers: the tool draws in a closed shadow root and keeps its
@@ -252,8 +252,9 @@ own thread. The answers show beside the page. Not built yet.
 
 - Only `http:` and `https:` pages. The browser's own pages, the add-on store, PDFs and `file:` pages say it cannot work
   there. Text drawn on a canvas (Google Docs) or inside a frame cannot be selected for a comment; Chat still works.
-- One thread per page address. The server names a thread without the query, so a site whose query names the page (a
-  YouTube video) is in a small table of params to keep. A site not in the table has one thread for all such pages.
+- One thread per page address, the query left out. On a site that is not on the list above and names its pages in the
+  query, all those pages share one thread, and the agent is not told which one it was. Adding the site to the list
+  fixes that.
 - A page that changes in place (a video site's next video): the comments, the chat and the address follow it. A note box
   already open stays with the page it was opened on.
 - A page's own open dialog may keep the focus or cover the tool. Close it first.
@@ -267,10 +268,10 @@ own thread. The answers show beside the page. Not built yet.
 
 **Accepted when**
 
-- Unit tests cover: the address rules; the block list missing, broken, empty, exact, subdomain and look-alike
-  (`notexample.com`); both checks, each with the other left out; the host's requests against a stand-in server,
-  redirects refused, a credential file others can read refused, and no address, credential or message text in any error
-  or log.
+- Unit tests cover: the address rules, with a token in the query sent neither when sending nor when reading; the block
+  list missing, broken, empty, exact, subdomain and look-alike (`notexample.com`); both checks, each with the other left
+  out; the host's requests against a stand-in server, redirects refused, a credential file others can read refused, and
+  no address, credential or message text in any error or log.
 - In a headless browser, on a page with a strict content policy and its own single-key shortcuts:
   - a press shows the tool and a second one leaves nothing behind, three times in a row,
   - no request leaves before Send, and then exactly one,
