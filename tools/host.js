@@ -6,13 +6,19 @@
 //
 // Socket contract, documented in the README: one line of JSON in, {"type":"front"}, and one line out,
 // {"title":str,"url":str,"selection":str|null} or {"error":str}, then close. `place`, `comment` and `comments` are there too.
+//
+// R11. The extension asks too, for the comment tool: {ask, askId, ...} in, {answer: askId, ok, ...} out. Only the
+// extension can: the socket does not take these requests.
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isBlocked, parseBlockList } from '../src/lib/block-list.js';
 import { COMMENT_ACTIONS, noAnswer } from '../src/lib/comments.js';
+import { readRequest, sendProblem, sendRequest, trimAnswer } from '../src/lib/page-chat.js';
+import { callCockpit, configPath, readCockpit } from './cockpit.js';
 import { isEntryPoint, requireMacOS } from './entry.js';
 
 export const HOST_NAME = 'browser_tab_helper';
@@ -135,6 +141,39 @@ function commentProblem({ action, id, note, quote, url }) {
   }
 }
 
+export function blockListPath(env = process.env, platform = process.platform) {
+  if (env.BROWSER_TAB_HELPER_COMMENT_BLOCK) return env.BROWSER_TAB_HELPER_COMMENT_BLOCK;
+  requireMacOS('The block list', platform);
+  return join(homedir(), 'Library', 'Application Support', 'browser-tab-helper', 'comment-block.json');
+}
+
+/** Read afresh at each request, so a change counts at once. */
+function blockList() {
+  let text = null;
+  try {
+    text = readFileSync(blockListPath(), 'utf8');
+  } catch (error) {
+    if (error.code !== 'ENOENT') return { sites: null, problem: 'the block list cannot be read' };
+  }
+  return parseBlockList(text);
+}
+
+/** Runs one request of the extension's. The worker has checked the page too; this does not rely on it. */
+async function answerExtension({ ask, page_url, page, title, text, id, after }) {
+  const { sites, problem } = blockList();
+  if (ask === 'page-chat-sites') return sites ? { ok: true, sites } : { ok: false, error: problem };
+  if (ask !== 'page-chat-send' && ask !== 'page-chat-read') throw new Error('unknown request');
+  if (!sites) throw new Error(`comments are not set up: ${problem}`);
+  const sending = ask === 'page-chat-send';
+  if (isBlocked(sending ? page_url : page, sites)) throw new Error('this site is on the block list, or is not a web page');
+  const wrong = sending
+    ? sendProblem({ title, text, id })
+    : after !== undefined && typeof after !== 'string' && 'the last message is not named';
+  if (wrong) throw new Error(wrong);
+  const request = sending ? sendRequest({ page_url, title, text, id }) : readRequest({ page, after });
+  return trimAnswer(await callCockpit(readCockpit({ path: configPath() }), request));
+}
+
 function answerLine(reply, type = 'front') {
   if (type === 'comment' && reply.error === undefined) {
     return `${JSON.stringify(reply.ok ? { ok: true, quote: reply.quote ?? '' } : { error: 'the comment was not saved' })}\n`;
@@ -228,6 +267,13 @@ function runHost(path = socketPath()) {
   });
 
   const read = frameReader((message) => {
+    if (message.ask !== undefined) {
+      // Only our own words reach the extension. Anything unforeseen could quote a path or an address.
+      answerExtension(message)
+        .catch((error) => ({ ok: false, error: error.constructor === Error ? error.message : 'the native host could not do that' }))
+        .then((answer) => process.stdout.write(encodeFrame({ ...answer, answer: message.askId })));
+      return;
+    }
     const waiting = pending.get(message.id);
     if (!waiting) return;
     pending.delete(message.id);

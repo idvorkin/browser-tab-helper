@@ -21,6 +21,11 @@ test('a video page keeps only its id, on any of the site\'s names', () => {
   assert.deepEqual(pageAddress('https://www.youtube.com/feed/library?si=tok3n'), { url: 'https://www.youtube.com/feed/library', keepQuery: [] });
 });
 
+test('a Hacker News page keeps its id and nothing else', () => {
+  assert.deepEqual(pageAddress('https://news.ycombinator.com/item?id=8863&p=2&auth=tok3n#9224'), { url: 'https://news.ycombinator.com/item?id=8863', keepQuery: ['id'] });
+  assert.equal(pageAddress('https://ycombinator.com/item?id=1').url, 'https://ycombinator.com/item');
+});
+
 test('a kept name is kept once, exactly by name, and only on its own site', () => {
   assert.equal(pageAddress('https://www.youtube.com/watch?v=one&v=tok3n&V=tok3n').url, 'https://www.youtube.com/watch?v=one');
   assert.equal(pageAddress('https://www.youtube.com/watch?v=a%26si%3Dtok3n').url, 'https://www.youtube.com/watch?v=a%26si%3Dtok3n', 'stays one value');

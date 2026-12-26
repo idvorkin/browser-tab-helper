@@ -9,6 +9,7 @@ export const WATCHED_FILES = [
   'src/data/kinds.js',
   'src/data/page-query.js',
   'src/lib/beside.js',
+  'src/lib/block-list.js',
   'src/lib/card.js',
   'src/lib/comments.js',
   'src/lib/controls.js',
@@ -30,4 +31,5 @@ export const WATCHED_FILES = [
   'src/page/list.css',
   'src/page/list.html',
   'src/page/list.js',
+  'src/vendor/annotate.js',
 ];
