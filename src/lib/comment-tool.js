@@ -14,7 +14,8 @@ export function pressProblem({ url, incognito }) {
 
 /**
  * What a message from a page's tool may ask of the host, or { error }. `sender` is the browser's word for who sent it,
- * `isOpen` says that a press put the tool into that very document, and the address in the message counts only on the sender's own site.
+ * `isOpen` says that a press put the tool into that very document, and the address in the message counts only on the
+ * sender's own site.
  */
 export function toolRequest(message, sender, isOpen) {
   const no = (error) => ({ error });

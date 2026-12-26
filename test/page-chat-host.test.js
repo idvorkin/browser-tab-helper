@@ -31,7 +31,9 @@ async function start(t, { blocked = ['work.example'], answer } = {}) {
   const config = join(dir, 'config.json');
   if (blocked) writeFileSync(list, JSON.stringify(blocked));
   writeFileSync(config, JSON.stringify({ url: `http://127.0.0.1:${server.address().port}`, token: SECRET }), { mode: 0o600 });
-  const env = { ...process.env, [ANY_RUNTIME]: '1', HOME: dir, BROWSER_TAB_HELPER_SOCK: join(dir, 'c', 'h.sock'), BROWSER_TAB_HELPER_COMMENT_BLOCK: list, BROWSER_TAB_HELPER_CHAT_CONFIG: config };
+  // A proxy that is not there: a host that used it would fail every test here. Node reads this only as it starts.
+  const proxy = Object.fromEntries(['http_proxy', 'HTTP_PROXY', 'https_proxy', 'HTTPS_PROXY'].map((name) => [name, 'http://127.0.0.1:1']));
+  const env = { ...process.env, ...proxy, NODE_USE_ENV_PROXY: '1', NO_PROXY: '', no_proxy: '', [ANY_RUNTIME]: '1', HOME: dir, BROWSER_TAB_HELPER_SOCK: join(dir, 'c', 'h.sock'), BROWSER_TAB_HELPER_COMMENT_BLOCK: list, BROWSER_TAB_HELPER_CHAT_CONFIG: config };
   delete env.LARRY_COCKPIT_URL;
   delete env.LARRY_COCKPIT_TOKEN;
   const child = spawn(process.execPath, [HOST, 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
