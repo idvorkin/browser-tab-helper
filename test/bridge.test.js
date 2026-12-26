@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtempSync, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
@@ -21,7 +22,7 @@ async function start(t, options = {}) {
   const port = await bridge.listen(0);
   t.after(() => bridge.close());
   const url = (path) => `http://127.0.0.1:${port}${path}`;
-  return { port, logPath, url };
+  return { bridge, port, logPath, url };
 }
 
 // Node's fetch forbids setting Origin in some versions and Host in all, so raw requests go through http.request.
@@ -332,8 +333,12 @@ test('the 504 says whether the extension ever took the command', async (t) => {
   assert.match(nobody.json.error, /switched on/);
 
   const busy = await start(t, { answerTimeoutMs: 60 });
+  // The poll is held before the command is sent. The other way round, a pause here could use up the 60 ms before the
+  // poll arrived, and the command would be withdrawn.
+  const poll = next(busy.port);
+  await once(busy.bridge.server, 'request');
   const answer = ask(busy.port, { cmd: 'tabs' });
-  assert.equal((await next(busy.port)).status, 200);
+  assert.equal((await poll).status, 200);
   const taken = await answer;
   assert.equal(taken.status, 504);
   assert.doesNotMatch(taken.json.error, /switched on/);
