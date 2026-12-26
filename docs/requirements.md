@@ -190,3 +190,95 @@ Off unless switched on from the list page. A service worker cannot listen on a p
   to the right, and that window comes to the front. The call page stays in view.
 - If that window already has the page open, it shows that tab again.
 - With no second window, or only minimized, popup or private ones, the link opens as usual. No other page is affected.
+
+## R11. Comment on any page
+
+Highlight words on any web page, write a comment, press Send, and it lands in the chat with your agent, on that page's
+own thread. The answers show beside the page. Not built yet.
+
+**What you see**
+
+- A **Comment on this page** shortcut, or the same entry in the toolbar icon's right-click menu, puts the comment tool
+  on the page in front. A plain click on the icon still opens the list (R4). Pressing again takes the tool away.
+- The tool never comes by itself: not on a page load, not after a reload, not in another tab.
+- With the tool on, selecting text shows a **Comment** bubble. It opens a note box with **Save** and **Send**.
+  - **Save** keeps the comment on the page and sends nothing. Enter twice also saves, for dictation.
+  - **Send** sends that one comment. **Send to Larry** in the corner sends every saved one on that site.
+- **Chat** in the corner opens the page's conversation: answers, and a box to write without a quote.
+- Escape closes the box in front and keeps its words. It does not also reach the page.
+- It is the same tool the blog uses (`annotate.js`), packed with the extension. There is no second one.
+- A page that brings its own (`window.blogAnnotate`) keeps its own. The press puts nothing there and says so.
+
+**Words are never lost**
+
+- Taking the tool away, Escape, a reload or closing the tab keeps what was typed. It is there when the tool next opens
+  on that page, marked unfinished.
+- A comment that could not be sent stays, says why, and has **Retry**. It is never sent again by itself. A retry after
+  an answer that got lost makes no second message.
+- If the words cannot be kept, the tool does not close, and says so.
+
+**Privacy**
+
+- Nothing goes out before you press Send: no address, no check that anyone is there, and no reading of the page's
+  thread. Reading starts once something was sent from that page.
+- A message holds the quote, the note, the page's title and its address, and nothing else.
+- The address goes without its `#` part, without a user name or password, without the tracking params of R1, and without
+  params that look like a login or a token, by name (`token`, `key`, `code`, `session`, `sig` and the like) or by value
+  (long and random). When unsure, the param is dropped. A secret in the path or the title cannot be recognised: such
+  sites belong on the block list.
+- Sending and reading go through the native host. The page never holds the chat server's address or credential, and
+  neither does the extension: the host reads both when needed, from where the `larry` command keeps them.
+- The page cannot read the comments, the drafts or the answers: the tool draws in a closed shadow root and keeps its
+  words in the extension's own storage, never the site's. That storage is on this Mac, in the browser's profile, until
+  the comment is sent or discarded.
+- What a page can still notice: that something was added to it, which words are highlighted, and, if it listens for keys
+  before anyone else, the keys pressed while you type.
+- Never in a private window, even when the extension is allowed there.
+
+**The block list**
+
+- A local file, not in this repo, names the sites where the tool never starts and from which nothing is ever sent or
+  read: `~/Library/Application Support/browser-tab-helper/comment-block.json`, such as `["example.com"]`. A name covers
+  its subdomains too.
+- It is read at every press and at every send, so a change counts at once.
+- The extension checks it before it puts anything in the page, and the host checks it again before it sends or reads.
+- **Until the file exists the tool is off everywhere**, and a press opens the list page with how to set it up. The same
+  goes for a file that cannot be read, has an entry that is not a site's name, or is empty: when in doubt, off.
+- On a blocked site a press puts nothing in the page. The icon shows it for a moment, and why is in its tooltip.
+
+**Edge cases**
+
+- Only `http:` and `https:` pages. The browser's own pages, the add-on store, PDFs and `file:` pages say it cannot work
+  there. Text drawn on a canvas (Google Docs) or inside a frame cannot be selected for a comment; Chat still works.
+- One thread per page address. The server names a thread without the query, so a site whose query names the page (a
+  YouTube video) is in a small table of params to keep. A site not in the table has one thread for all such pages.
+- A page that changes in place (a video site's next video): the comments, the chat and the address follow it. A note box
+  already open stays with the page it was opened on.
+- A page's own open dialog may keep the focus or cover the tool. Close it first.
+- Vimium-style extensions cannot see the text field in a closed root (R2 uses an open one for that reason) and may take
+  letters. Turn on their insert mode, or exclude the site.
+- When the extension reloads (R9) with the tool open, that tool is cut off: it says so on the next word or Send, and to
+  reload the page. The words typed until then are kept.
+- With the host missing the tool does not start, and says how to install it. If it stops later, Send says so and keeps
+  the comment.
+- A conversation too long for one answer shows its newest part.
+
+**Accepted when**
+
+- Unit tests cover: the address rules; the block list missing, broken, empty, exact, subdomain and look-alike
+  (`notexample.com`); both checks, each with the other left out; the host's requests against a stand-in server,
+  redirects refused, a credential file others can read refused, and no address, credential or message text in any error
+  or log.
+- In a headless browser, on a page with a strict content policy and its own single-key shortcuts:
+  - a press shows the tool and a second one leaves nothing behind, three times in a row,
+  - no request leaves before Send, and then exactly one,
+  - a click in the note box puts the cursor there, text inserted as dictation does lands in it, Escape closes it, and
+    the page hears none of those keys,
+  - words typed and not sent are there after a second press, and after a reload,
+  - a script in the page finds neither note nor answer in the document, the site's storage or `window`,
+  - nothing is put into a blocked site, a private window, or a page with its own tool.
+- By hand in Edge: dictation into the note box and the chat box, Escape after dictation, and one real comment and
+  answer.
+
+**Not here:** commenting from a phone, other people's comments, and the `comments` requests of R7, which still work only
+on a page's own tool. Sites that load the comment tool themselves keep doing so.
