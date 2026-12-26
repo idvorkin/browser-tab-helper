@@ -194,7 +194,8 @@ It is off everywhere until both of these are there:
 
 Nothing leaves before you press Send. Then it is the quote, the note, the page's title and its address, without the `#`
 part and without its query, except the names listed in `src/data/page-query.js` (a video's `v`). It never starts in a
-private window. A page can watch what is typed into it, so do not write into this box what the page must not know.
+private window. A page set on it can read what you type into the tool while you type it, so put every site that must
+not know on the block list.
 
 The tool is the blog's own, packed in `src/vendor/annotate.js`. To take a newer one:
 `node tools/update-annotate.js <blog checkout> [commit]`.

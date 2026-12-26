@@ -29,6 +29,23 @@ export function toolRequest(message, sender, openIn) {
     : { url: page.url, ask: 'page-chat-read', what: { page: page.url, after: message.after } };
 }
 
+const MARKER_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * The keys of markers that are over: "something was sent from this page", with the page's address in the key, kept by
+ * the tool so that it looks for answers there. One without a readable time is over too. Nothing else ever is.
+ */
+export function endedMarkers(stored, now) {
+  return Object.keys(stored).filter((key) => {
+    if (!/^comments\|[^|]*\|blogAnnotateSentFrom:/.test(key)) return false;
+    try {
+      return !(now - JSON.parse(stored[key]).at < MARKER_MS);
+    } catch {
+      return true;
+    }
+  });
+}
+
 /** Why nothing goes out for this address, from the host's answer about the block list, or null. */
 export function siteProblem(url, { ok, sites, error }) {
   if (!ok) return `comments are not set up: ${error}`;

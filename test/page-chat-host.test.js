@@ -62,9 +62,9 @@ async function start(t, { blocked = ['work.example'], answer } = {}) {
 const NOTE = { page_url: 'https://user:tok3n@a.test/story?session=tok3n#tok3n', title: 'A story', text: '"words" — note', id: 'blog-1234abcd' };
 
 test('a comment goes with its fields and no more, and the answer without the thread\'s own key', async (t) => {
-  const host = await start(t, { answer: () => ({ value: { ok: true, thread: 'private-key', messages: [{ id: 'blog-1234abcd', who: 'igor', ts: 'T', text: 'x', receipt: 'received', secret: 'private-key' }], title: 'private-key' } }) });
+  const host = await start(t, { answer: () => ({ value: { ok: true, thread: 'private-key', messages: [{ id: 'blog-1234abcd', who: 'reader', ts: 'T', text: 'x', receipt: 'received', secret: 'private-key' }], title: 'private-key' } }) });
   const out = await host.ask('page-chat-send', { ...NOTE, extra: 'tok3n' });
-  assert.deepEqual(out, { ok: true, messages: [{ id: 'blog-1234abcd', who: 'igor', ts: 'T', text: 'x', receipt: 'received' }], receipts: {} });
+  assert.deepEqual(out, { ok: true, messages: [{ id: 'blog-1234abcd', who: 'reader', ts: 'T', text: 'x', receipt: 'received' }], receipts: {} });
   assert.deepEqual(host.got, [{
     method: 'POST', url: '/page-chat', auth: `Bearer ${SECRET}`,
     body: { page_url: 'https://a.test/story', title: 'A story', text: '"words" — note', id: 'blog-1234abcd' },

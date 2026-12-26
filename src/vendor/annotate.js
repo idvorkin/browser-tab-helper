@@ -1,4 +1,4 @@
-// Packed by tools/update-annotate.js from the blog's assets/js/annotate.js at 8b624875ce234c39d59c4b829a42e4aea0fe5588. Do not edit.
+// Packed by tools/update-annotate.js from the blog's assets/js/annotate.js at e21b5ee1f9c9b9ddda38ba0e93c4bb39e30fe296. Do not edit.
 (function () {
   "use strict";
   var FLAG_KEY = "blogAnnotate";
@@ -43,6 +43,11 @@
   var closed = false;
   if (ROOT) {
     home = document.createElement("div");
+    if (SHADOW) {
+      home.style.webkitUserSelect = home.style.userSelect = "none";
+      home.tabIndex = -1;
+      home.style.outline = "none";
+    }
     ROOT.appendChild(home);
   }
   function put(el, where) {
@@ -56,6 +61,7 @@
     return home || document.documentElement;
   }
   function on(target, type, fn, capture) {
+    if (closed) return;
     target.addEventListener(type, fn, !!capture);
     undo.push(function () {
       target.removeEventListener(type, fn, !!capture);
@@ -78,7 +84,8 @@
       "keydown keypress keyup beforeinput input compositionstart " +
       "compositionupdate compositionend copy cut paste focusin focusout " +
       "pointerdown pointerup mousedown mouseup click dblclick touchstart " +
-      "touchend contextmenu"
+      "touchmove touchend touchcancel contextmenu auxclick wheel dragenter " +
+      "dragover dragleave drop"
     )
       .split(" ")
       .forEach(function (type) {
@@ -940,7 +947,7 @@
         });
         document.documentElement.classList.remove("blog-annot-off");
       }
-      if (window.blogAnnotate === api) window.blogAnnotate = undefined;
+      if (window.blogAnnotate === api) delete window.blogAnnotate;
       return { ok: true };
     },
     offer: function (target, x, y) {
@@ -1118,6 +1125,7 @@
     }
     function onPage(a) {
       var here = permalink();
+      if (TRANSPORT && a.origin && a.origin !== ORIGIN) return false;
       return (a.permalink || here) === here;
     }
     var ORIGIN =
@@ -1230,6 +1238,9 @@
     }
     keepWords = function () {
       rememberAll();
+      Object.keys(inMemory).forEach(function (key) {
+        keep(key, inMemory[key]);
+      });
       return !Object.keys(inMemory).length && !talk && !talkPending;
     };
     on(document, "visibilitychange", function () {
@@ -2030,7 +2041,7 @@
       sizes.observe(document.body);
       sizes.observe(articleRoot());
     }
-    var watched = SHADOW ? document.body : articleRoot();
+    var watched = SHADOW ? document.documentElement : articleRoot();
     var watchTimer = null;
     if (
       GIVEN.page &&
@@ -2326,6 +2337,7 @@
       key =
         key ||
         DRAFT_KEY +
+          (TRANSPORT ? ORIGIN : "") +
           on.permalink +
           "|" +
           (edit
@@ -2399,6 +2411,7 @@
         } else if (!draft || draft.text !== text || draft.intent !== intent) {
           draft = {
             permalink: on.permalink,
+            origin: TRANSPORT ? ORIGIN : undefined,
             sel: sel_info,
             edit: edit ? noteKey(edit) : "",
             text: text,
@@ -4192,6 +4205,8 @@
           : "pc-" +
             Date.now().toString(36) +
             Math.random().toString(36).slice(2, 10);
+      if (TRANSPORT && ORIGIN + permalink() === CHAT_PAGE.page_url)
+        CHAT_PAGE.title = title();
       var body = { id: id, text: text, page_url: CHAT_PAGE.page_url };
       if (CHAT_PAGE.permalink) body.permalink = CHAT_PAGE.permalink;
       if (CHAT_PAGE.title) body.title = CHAT_PAGE.title;

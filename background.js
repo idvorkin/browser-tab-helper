@@ -2,7 +2,7 @@
 import { ALIAS_RULES } from './src/data/aliases.js';
 import { besidePlan } from './src/lib/beside.js';
 import { boundShortcuts, buildCard, COMMAND_ACTIONS } from './src/lib/card.js';
-import { COMMENT_PAGE, pressProblem, siteProblem, toolRequest } from './src/lib/comment-tool.js';
+import { COMMENT_PAGE, endedMarkers, pressProblem, siteProblem, toolRequest } from './src/lib/comment-tool.js';
 import { COMMENT_ACTIONS, noAnswer } from './src/lib/comments.js';
 import { findControl, keyEvents, numberControls } from './src/lib/controls.js';
 import { compileRules, decideCard, duplicateGroups, liveMutes, MUTE_MS, redundantCount } from './src/lib/duplicates.js';
@@ -20,6 +20,7 @@ const RULES = compileRules(ALIAS_RULES);
 const LIST_URL = chrome.runtime.getURL('src/page/list.html');
 const NATIVE_HOST = 'browser_tab_helper';
 const TICK_ALARM = 'tick';
+const MARKERS_ALARM = 'comment-markers';
 const SELECTION_TIMEOUT_MS = 500;
 const POLL_TIMEOUT_MS = 28_000;
 
@@ -420,6 +421,11 @@ async function pageComment(message, sender) {
   return reading.get(key);
 }
 
+async function endMarkers() {
+  const ended = endedMarkers(await chrome.storage.local.get(null), Date.now());
+  if (ended.length) await chrome.storage.local.remove(ended);
+}
+
 chrome.contextMenus.onClicked.addListener(({ menuItemId }, tab) => {
   if (menuItemId === COMMENT_PAGE && tab) pressComments(tab);
 });
@@ -783,6 +789,7 @@ async function reopenListAfterReload() {
 // ---- The tick, and start-up ----
 
 chrome.alarms.onAlarm.addListener(async ({ name }) => {
+  if (name === MARKERS_ALARM) await endMarkers();
   if (name !== TICK_ALARM) return;
   connectHost();
   await reloadIfChanged();
@@ -801,6 +808,9 @@ chrome.runtime.onInstalled.addListener(async () => {
 async function start() {
   if (!(await chrome.alarms.get(TICK_ALARM))) {
     await chrome.alarms.create(TICK_ALARM, { periodInMinutes: 0.5 });
+  }
+  if (!(await chrome.alarms.get(MARKERS_ALARM))) {
+    await chrome.alarms.create(MARKERS_ALARM, { delayInMinutes: 1, periodInMinutes: 24 * 60 });
   }
   connectHost();
   scheduleBadge();

@@ -240,6 +240,28 @@ test('a page that hurries the reading gets one read at a time', async () => {
   assert.equal(toServer().length, 1);
 });
 
+test('a marker of a page sent from ends after 30 days, on every site, and unsent words never do', async () => {
+  const day = 24 * 60 * 60 * 1000;
+  const at = (days) => JSON.stringify({ at: Date.now() - days * day });
+  Object.assign(chrome.storage.local.held, {
+    'comments|https://a.test|blogAnnotateSentFrom:https://a.test/old': at(31),
+    'comments|https://b.test|blogAnnotateSentFrom:https://b.test/old': at(400),
+    'comments|https://a.test|blogAnnotateSentFrom:https://a.test/broken': 'not JSON',
+    'comments|https://a.test|blogAnnotateSentFrom:https://a.test/new': at(29),
+    'comments|https://a.test|blogAnnotateDraft:x': at(400),
+    'comments|https://a.test|blogAnnotateUnsent:y': at(400),
+    'comments|https://a.test|blogAnnotateBuffer': '[]',
+    settings: {},
+  });
+  await start();
+  chrome.alarms.onAlarm.fire({ name: 'comment-markers' });
+  await settle();
+  assert.deepEqual(Object.keys(chrome.storage.local.held).filter((key) => key !== 'settings'), [
+    'comments|https://a.test|blogAnnotateSentFrom:https://a.test/new', 'comments|https://a.test|blogAnnotateDraft:x',
+    'comments|https://a.test|blogAnnotateUnsent:y', 'comments|https://a.test|blogAnnotateBuffer',
+  ]);
+});
+
 test('a host that goes away ends the wait: a send may have gone, and is not tried again', async () => {
   await start();
   await press();

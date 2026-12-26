@@ -234,13 +234,19 @@ own thread. The answers show beside the page.
   be recognised: such sites belong on the block list.
 - Sending and reading go through the native host. The page never holds the chat server's address or credential, and
   neither does the extension: the host reads both when needed, from where the `larry` command keeps them.
-- The page cannot look up the comments, the drafts or the answers: the tool draws in a closed shadow root and keeps its
-  words in the extension's own storage, never the site's. That storage is on this Mac, in the browser's profile, until
-  the comment is sent or discarded.
-- Answers cannot be selected or copied, only their links opened: selected text is something a page may be able to read.
-- What a page can still notice: that something was added to it, and which words are highlighted. **A page made to listen
-  can also hear what is typed, dictated or pasted into the tool while you write it.** It can put words of its own into
-  the box that has the cursor, where you see them before you send. It cannot press Send.
+- **What a page set on it can still read:** everything typed, dictated or pasted into a text box of the tool, and a
+  draft that is in the box, while the cursor is there. It can also put words of its own into that box, as late as the
+  moment you send. It cannot press Send. **The block list is the real protection:** list every site that must not
+  know what you write about it.
+- Otherwise the page finds nothing: not the saved comments, not a closed draft, not the answers. The tool draws in a
+  closed shadow root and keeps its words in the extension's own storage, never the site's. That storage is on this Mac,
+  in the browser's profile, until the comment is sent or discarded.
+- The tool's text cannot be selected, because a page can read a selection. An answer has a **Copy** button instead, which
+  says so where a page allows no copying. (It comes with the next packed copy of the tool.)
+- For each page something was sent from, a marker with that page's address is kept, so that its answers can be read
+  later. It ends 30 days after the last Send from there, and the answers then show again after the next Send. Words not
+  yet sent never expire.
+- What any page can notice: that something was added to it, and which words are highlighted.
 - Never in a private window, even when the extension is allowed there.
 
 **The block list**
@@ -285,10 +291,15 @@ own thread. The answers show beside the page.
   - a click in the note box puts the cursor there, text inserted as dictation does lands in it, Escape closes it, and
     the page hears none of those keys,
   - words typed and not sent are there after a second press, and after a reload,
-  - a script in the page finds neither note nor answer in the document, the site's storage or `window`,
+  - a script in the page finds neither a saved note nor an answer in the document, the site's storage, `window` or a
+    selection (what is in the box with the cursor is the exception named under Privacy),
   - nothing is put into a blocked site, a private window, or a page with its own tool.
-- By hand in Edge: whether a page can find or read the tool's text through the browser's search or selection, dictation
+- A marker older than 30 days goes, and a newer one and every unsent word stay.
+- By hand in Edge: whether a page can find or read the tool's saved text through the browser's search or selection, dictation
   into the note box and the chat box, Escape after dictation, and one real comment and answer.
+
+**Open:** a frame served by the extension, with the text boxes and the answers in it, would keep the page from hearing
+what is typed and from adding words. Worth doing if the block list proves too little.
 
 **Not here:** commenting from a phone, other people's comments, and the `comments` requests of R7, which still work only
 on a page's own tool. Sites that load the comment tool themselves keep doing so.
