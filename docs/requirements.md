@@ -242,7 +242,7 @@ own thread. The answers show beside the page.
   closed shadow root and keeps its words in the extension's own storage, never the site's. That storage is on this Mac,
   in the browser's profile, until the comment is sent or discarded.
 - The tool's text cannot be selected, because a page can read a selection. An answer has a **Copy** button instead, which
-  says so where a page allows no copying. (It comes with the next packed copy of the tool.)
+  says so where a page allows no copying.
 - For each page something was sent from, a marker with that page's address is kept, so that its answers can be read
   later. It ends 30 days after the last Send from there, and the answers then show again after the next Send. Words not
   yet sent never expire.
