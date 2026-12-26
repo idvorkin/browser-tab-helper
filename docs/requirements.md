@@ -2,11 +2,11 @@
 
 What this extension must do. Manifest V3, plain JavaScript modules, no build step, no runtime dependencies. URL, grouping
 and layout logic stays pure, in `src/lib/`, so it is tested with `node --test` and no browser. Only `background.js`, the
-banner, the Docs content script and the list page touch `chrome.*`.
+banner, the content scripts and the list page touch `chrome.*`.
 
 Permissions: `tabs`, `tabGroups`, `storage`, `sessions` (undo), `alarms` (self-reload, bridge polling), `scripting`
 (reading a selection on request, drawing the card), `clipboardRead` (Open section), `nativeMessaging` (R7), `debugger` (R8
-clicks and typing only), and `<all_urls>` host access.
+clicks and typing only), `contextMenus` (R11), and `<all_urls>` host access.
 
 ## R1. Same page: the normalizer
 
@@ -194,20 +194,24 @@ Off unless switched on from the list page. A service worker cannot listen on a p
 ## R11. Comment on any page
 
 Highlight words on any web page, write a comment, press Send, and it lands in the chat with your agent, on that page's
-own thread. The answers show beside the page. Not built yet.
+own thread. The answers show beside the page.
 
 **What you see**
 
-- A **Comment on this page** shortcut, or the same entry in the toolbar icon's right-click menu, puts the comment tool
-  on the page in front. A plain click on the icon still opens the list (R4). Pressing again takes the tool away.
+- **Comment on this page** in the toolbar icon's right-click menu puts the comment tool on the page in front. Choosing
+  it again takes the tool away. A plain click on the icon still opens the list (R4).
+- The same is a command with no default key, since a browser gives an extension four default keys at most and the card
+  has them. Set one at `edge://extensions/shortcuts`. "A press" below is either way.
 - The tool never comes by itself: not on a page load, not after a reload, not in another tab.
 - With the tool on, selecting text shows a **Comment** bubble. It opens a note box with **Save** and **Send**.
   - **Save** keeps the comment on the page and sends nothing. Enter twice also saves, for dictation.
   - **Send** sends that one comment. **Send to Larry** in the corner sends every saved one on this page.
 - **Chat** in the corner opens the page's conversation: answers, and a box to write without a quote. There Enter, or two
-  line breaks at the end when dictating, is Send, as on the blog.
+  line breaks at the end when dictating, is Send, as on the blog. A switch at the bottom of the list page turns that
+  off, and then only the button sends.
 - Escape closes the box in front and keeps its words. It does not also reach the page.
-- It is the same tool the blog uses (`annotate.js`), packed with the extension. There is no second one.
+- It is the same tool the blog uses (`annotate.js`), packed with the extension. There is no second one. The packed copy
+  names the commit it came from. Its comments and its default server address are taken out, and nothing else is changed.
 - A page that brings its own (`window.blogAnnotate`) keeps its own. The press puts nothing there and says so.
 
 **Words are never lost**
@@ -233,6 +237,7 @@ own thread. The answers show beside the page. Not built yet.
 - The page cannot read the comments, the drafts or the answers: the tool draws in a closed shadow root and keeps its
   words in the extension's own storage, never the site's. That storage is on this Mac, in the browser's profile, until
   the comment is sent or discarded.
+- Answers cannot be selected or copied, only their links opened: selected text is something a page may be able to read.
 - What a page can still notice: that something was added to it, which words are highlighted, and, if it listens for keys
   before anyone else, the keys pressed while you type.
 - Never in a private window, even when the extension is allowed there.
@@ -253,15 +258,15 @@ own thread. The answers show beside the page. Not built yet.
 - Only `http:` and `https:` pages. The browser's own pages, the add-on store, PDFs and `file:` pages say it cannot work
   there. Text drawn on a canvas (Google Docs) or inside a frame cannot be selected for a comment; Chat still works.
 - One thread per page address, the query left out. On a site that is not on the list above and names its pages in the
-  query, all those pages share one thread, and the agent is not told which one it was. Adding the site to the list
-  fixes that.
+  query, all those pages share one thread, and the agent is not told which one it was. Adding the site to the list fixes
+  that. On it now: YouTube (`v`) and Hacker News (`id`).
 - A page that changes in place (a video site's next video): the comments, the chat and the address follow it. A note box
   already open stays with the page it was opened on.
 - A page's own open dialog may keep the focus or cover the tool. Close it first.
 - Vimium-style extensions cannot see the text field in a closed root (R2 uses an open one for that reason) and may take
   letters. Turn on their insert mode, or exclude the site.
-- When the extension reloads (R9) with the tool open, that tool is cut off: it says so on the next word or Send, and to
-  reload the page. The words typed until then are kept.
+- When the extension reloads (R9) with the tool open, that tool is cut off: it says so on Send, and to reload the page.
+  The words typed until then are kept.
 - With the host missing the tool does not start, and says how to install it. If it stops later, Send says so and keeps
   the comment.
 - A conversation too long for one answer shows its newest part.
@@ -272,7 +277,8 @@ own thread. The answers show beside the page. Not built yet.
   list missing, broken, empty, exact, subdomain and look-alike (`notexample.com`); both checks, each with the other left
   out; the host's requests against a stand-in server, redirects refused, a credential file others can read refused, and
   no address, credential or message text in any error or log.
-- In a headless browser, on a page with a strict content policy and its own single-key shortcuts:
+- In a headless browser (Chromium when there is one, else WebKit with a stand-in for the browser's own calls), on a page
+  with a strict content policy and its own single-key shortcuts:
   - a press shows the tool and a second one leaves nothing behind, three times in a row,
   - no request leaves before Send, and then exactly one,
   - a click in the note box puts the cursor there, text inserted as dictation does lands in it, Escape closes it, and
@@ -280,8 +286,8 @@ own thread. The answers show beside the page. Not built yet.
   - words typed and not sent are there after a second press, and after a reload,
   - a script in the page finds neither note nor answer in the document, the site's storage or `window`,
   - nothing is put into a blocked site, a private window, or a page with its own tool.
-- By hand in Edge: dictation into the note box and the chat box, Escape after dictation, and one real comment and
-  answer.
+- By hand in Edge: whether a page can find or read the tool's text through the browser's search or selection, dictation
+  into the note box and the chat box, Escape after dictation, and one real comment and answer.
 
 **Not here:** commenting from a phone, other people's comments, and the `comments` requests of R7, which still work only
 on a page's own tool. Sites that load the comment tool themselves keep doing so.
