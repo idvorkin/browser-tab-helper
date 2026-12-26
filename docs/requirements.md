@@ -206,9 +206,8 @@ own thread. The answers show beside the page.
 - With the tool on, selecting text shows a **Comment** bubble. It opens a note box with **Save** and **Send**.
   - **Save** keeps the comment on the page and sends nothing. Enter twice also saves, for dictation.
   - **Send** sends that one comment. **Send to Larry** in the corner sends every saved one on this page.
-- **Chat** in the corner opens the page's conversation: answers, and a box to write without a quote. There Enter, or two
-  line breaks at the end when dictating, is Send, as on the blog. A switch at the bottom of the list page turns that
-  off, and then only the button sends.
+- **Chat** in the corner opens the page's conversation: answers, and a box to write without a quote. There Enter is
+  Send. Line breaks never send, unlike on the blog: dictation often pastes its text, and pasted text must not send itself.
 - Escape closes the box in front and keeps its words. It does not also reach the page.
 - It is the same tool the blog uses (`annotate.js`), packed with the extension. There is no second one. The packed copy
   names the commit it came from. Its comments and its default server address are taken out, and nothing else is changed.
