@@ -28,6 +28,16 @@ Node 22 or later.
    (`~/Library/Application Support/Google/Chrome/NativeMessagingHosts`). Run the extension in one browser at a time:
    the last host started takes the socket.
 
+To run it from a folder that no branch switch or clean-up touches, load a copy instead, and install the host from that
+copy too. The same line updates it later; with Developer mode on, the extension then reloads itself within a minute:
+
+```bash
+D="$HOME/Applications/Edge extensions/browser-tab-helper"; mkdir -p "$D" && git archive HEAD | tar -x -C "$D"
+```
+
+The id comes from the folder's path, so a copy is a new extension to the browser, with settings of its own. Remove the
+one loaded from the checkout.
+
 The toolbar icon (or the extension's Options entry) opens the list page. The red badge counts tabs that could close
 with nothing lost.
 
