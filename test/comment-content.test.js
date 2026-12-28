@@ -8,6 +8,17 @@ import { pageAddress, queryNames } from '../src/lib/page-chat.js';
 const CODE = readFileSync(new URL('../src/content/comments.js', import.meta.url), 'utf8');
 const settle = () => new Promise((done) => setTimeout(done, 10));
 
+// The extension's side of a port, with the recorder's document at the other end.
+function recorderPort() {
+  const [heard, gone] = [[], []];
+  return {
+    said: [], closed: 0,
+    onMessage: { addListener: (fn) => heard.push(fn) }, onDisconnect: { addListener: (fn) => gone.push(fn) },
+    postMessage(message) { this.said.push(message); }, disconnect() { this.closed += 1; },
+    says: (message) => heard.forEach((fn) => fn(message)), ends: () => gone.forEach((fn) => fn()),
+  };
+}
+
 function page({ href = 'https://a.test/story', held = {}, fails = false, stale = false, contentType = 'text/html' } = {}) {
   const url = new URL(href);
   const listeners = [];
@@ -16,7 +27,7 @@ function page({ href = 'https://a.test/story', held = {}, fails = false, stale =
   const timers = [];
   const changed = (changes) => listeners.forEach((fn) => fn(changes, 'local'));
   const context = {
-    URL, URLSearchParams, structuredClone, console,
+    URL, URLSearchParams, structuredClone, console, Blob, atob, performance,
     setTimeout: (fn) => timers.push(fn), clearTimeout: () => {},
     addEventListener: (type, fn) => { (state.windowListeners[type] ??= new Set()).add(fn); },
     removeEventListener: (type, fn) => state.windowListeners[type]?.delete(fn),
@@ -32,7 +43,7 @@ function page({ href = 'https://a.test/story', held = {}, fails = false, stale =
       documentElement: { append: (el) => state.attached.push(el) },
     },
     chrome: {
-      runtime: { id: 'ours', getManifest: () => ({ name: 'The Helper' }), sendMessage: async (message) => { state.sent.push(message); return state.reply; } },
+      runtime: { id: 'ours', getManifest: () => ({ name: 'The Helper' }), sendMessage: async (message) => { state.sent.push(message); return state.reply; }, connect: () => { state.port = recorderPort(); return state.port; } },
       storage: {
         local: {
           get: async () => structuredClone(state.held),
@@ -298,4 +309,58 @@ test('only an answer that says ok counts as sent', async () => {
   }
   assert.deepEqual(await send({ ok: false, error: 'the comment is empty' }), { ok: false, error: 'the comment is empty' });
   assert.deepEqual(await send({ ok: true, messages: [] }), { ok: true, messages: [] });
+});
+
+// Source: the request that a page opened with the extension has the Talk of the blog.
+async function recording(it) {
+  await it.open();
+  it.state.reply = { ok: true };
+  const opening = it.context.annotateTransport.talk.open();
+  await settle();
+  it.state.port.says({ ready: true, mime: 'audio/webm;codecs=opus' });
+  const recorder = await opening;
+  const got = { chunks: [], stops: 0 };
+  recorder.onstart = ({ timeStamp }) => { got.startedAt = timeStamp; };
+  recorder.ondataavailable = ({ data }) => got.chunks.push(data);
+  recorder.onstop = () => { got.stops += 1; };
+  recorder.start(1000);
+  it.state.port.says({ started: Date.now() - 500 });
+  return { recorder, got, port: it.state.port };
+}
+
+test('a recording comes over from the extension\'s own recorder, on the page\'s clock', async () => {
+  const it = page();
+  const { recorder, got, port } = await recording(it);
+  assert.deepEqual(it.state.sent.map(({ ask }) => ask), ['talk-open']);
+  assert.equal(recorder.mimeType, 'audio/webm;codecs=opus');
+  const ago = performance.now() - got.startedAt;
+  assert.ok(ago >= 498 && ago < 700, `started ${ago} ms ago`);
+  port.says({ level: 0.25 });
+  assert.equal(recorder.level(), 0.25);
+  port.says({ chunk: btoa('one ') });
+  recorder.stop();
+  assert.equal(got.stops, 0, 'the last words are still on their way');
+  port.says({ chunk: btoa('two') });
+  port.says({ stopped: true });
+  assert.deepEqual([await new Blob(got.chunks).text(), got.stops, recorder.state], ['one two', 1, 'inactive']);
+  recorder.close();
+  assert.deepEqual([port.said.map((message) => message.do), port.closed], [['start', 'stop'], 1]);
+});
+
+test('a recorder that ends by itself leaves what was said, and the tool says so', async () => {
+  const it = page();
+  const { recorder, got, port } = await recording(it);
+  port.says({ chunk: btoa('kept') });
+  port.ends();
+  assert.deepEqual([await new Blob(got.chunks).text(), got.stops, recorder.state], ['kept', 1, 'inactive']);
+  assert.match(it.state.said(), /stopped by itself/);
+});
+
+test('no microphone yet: Talk says what to do, and asks for no recorder', async () => {
+  const it = page();
+  await it.open();
+  it.state.reply = { ok: false, error: 'Allow the microphone in the tab that just opened, then press Talk again.' };
+  await assert.rejects(it.context.annotateTransport.talk.open(), /Allow the microphone/);
+  assert.match(it.state.said(), /Allow the microphone/);
+  assert.equal(it.state.port, undefined);
 });

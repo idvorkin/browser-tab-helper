@@ -143,7 +143,7 @@ test('a send that may have gone says so to the extension', async (t) => {
 
 test('a program on the socket can neither send nor read this way', async (t) => {
   const host = await start(t);
-  for (const type of ['page-chat-send', 'page-chat-read', 'page-chat-sites']) {
+  for (const type of ['page-chat-send', 'page-chat-read', 'page-chat-sites', 'page-talk-send']) {
     const answer = await new Promise((done) => {
       const client = net.createConnection(host.env.BROWSER_TAB_HELPER_SOCK, () => client.write(`${JSON.stringify({ type, ask: type, askId: 1, ...NOTE })}\n`));
       let text = '';
@@ -153,4 +153,32 @@ test('a program on the socket can neither send nor read this way', async (t) => 
     assert.match(answer.error, /unknown request type/);
   }
   assert.deepEqual([host.got, host.others], [[], []]);
+});
+
+// Source: the request that a page opened with the extension has the Talk of the blog.
+const TALK = {
+  page_url: 'https://www.youtube.com/watch?v=abc&si=tok3n', title: 'A video', id: 'pt-1234abcd', mime: 'audio/webm;codecs=opus', audio: 'd2VibQ==', duration_ms: 1200,
+  trace: [{ t: 5, k: 'move', p: 'mouse', x: 1, y: 2, i: 0, w: 'fox', secret: 'tok3n' }], targets: [{ tag: 'p', heading: 'Setup', quote: 'The fox.', id: 'tok3n' }],
+};
+
+test('a recording goes to its own address with its fields and no more, and names a video by its id', async (t) => {
+  const host = await start(t, { answer: () => ({ value: { ok: true, thread: 'private-key', transcript: 'private words', text_used: false } }) });
+  assert.deepEqual(await host.ask('page-talk-send', { talk: { ...TALK, extra: 'tok3n' } }), { ok: true, text_used: false });
+  const [{ method, url, auth, body }, ...more] = host.got;
+  assert.deepEqual([method, url, auth, more], ['POST', '/point-review', `Bearer ${SECRET}`, []]);
+  assert.deepEqual(body, {
+    page_url: 'https://www.youtube.com/watch?v=abc', title: 'A video', id: 'pt-1234abcd', mime: 'audio/webm;codecs=opus', audio: 'd2VibQ==', duration_ms: 1200, keep_query: ['v'],
+    trace: [{ t: 5, k: 'move', p: 'mouse', x: 1, y: 2, i: 0, w: 'fox' }], targets: [{ tag: 'p', heading: 'Setup', quote: 'The fox.' }],
+  });
+  assert.doesNotMatch(host.log(), /video|youtube|private|tok3n/);
+});
+
+test('a recording for a blocked site, or a broken one, goes nowhere', async (t) => {
+  const host = await start(t);
+  for (const [change, why] of [
+    [{ page_url: 'https://mail.work.example/' }, /block list/], [{ audio: '' }, /empty/], [{ audio: 'not base64!' }, /empty/],
+    [{ mime: 'text/html' }, /kind/], [{ duration_ms: -1 }, /length/], [{ id: 'x' }, /id/], [{ audio: 'A'.repeat(11 * 1024 * 1024 + 1) }, /too long/],
+  ]) assert.match((await host.ask('page-talk-send', { talk: { ...TALK, ...change } })).error, why);
+  assert.equal((await host.ask('page-talk-send')).ok, false);
+  assert.deepEqual(host.got, []);
 });

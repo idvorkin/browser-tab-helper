@@ -1,4 +1,4 @@
-// Packed by tools/update-annotate.js from the blog's assets/js/annotate.js at 06361405687a12a32860dc64d6b536a96e73584a. Do not edit.
+// Packed by tools/update-annotate.js from the blog's assets/js/annotate.js at a78db9c01654708064e10ff40a433b8b85e308d9. Do not edit.
 (function () {
   "use strict";
   var FLAG_KEY = "blogAnnotate";
@@ -24,6 +24,11 @@
       ? t
       : null;
   })(window.annotateTransport);
+  var TALK = (function (t) {
+    return t && typeof t.open === "function" && typeof t.send === "function"
+      ? t
+      : null;
+  })(TRANSPORT && TRANSPORT.talk);
   var ROOT = (function (r) {
     var node = r && (r.nodeType === 1 || r.nodeType === 11);
     return node && r.id !== "annotateRoot" ? r : null;
@@ -620,9 +625,11 @@
       quote =
         el.getAttribute("alt") ||
         el.getAttribute("title") ||
-        String(el.getAttribute("src") || "")
-          .split("/")
-          .pop();
+        (TRANSPORT
+          ? ""
+          : String(el.getAttribute("src") || "")
+              .split("/")
+              .pop());
     else if (tag === "svg")
       quote =
         el.getAttribute("aria-label") ||
@@ -630,7 +637,7 @@
         el.textContent;
     else quote = el.textContent;
     var out = { tag: tag, heading: heading, quote: talkClean(quote, 160) };
-    if (el.id) out.id = talkClean(el.id, 100);
+    if (el.id && !TRANSPORT) out.id = talkClean(el.id, 100);
     return out;
   }
   function talkWordAt(x, y, el) {
@@ -1304,7 +1311,53 @@
         suffix = post.toString().slice(0, CTX);
       } catch (e) {
       }
-      return { quote: quote, prefix: prefix, suffix: suffix };
+      return Object.assign(
+        { quote: quote, prefix: prefix, suffix: suffix },
+        placeOf(range, quote)
+      );
+    }
+    function placeOf(range, quote) {
+      var out = { selector: selectorOf(range.commonAncestorContainer) };
+      var page = shownText();
+      var hits = findHits(page.text, quote);
+      if (hits.length < 2) return out;
+      out.matches = hits.length;
+      for (var i = 0, n = 0; i < hits.length; i++) {
+        while (
+          page.pieces[n + 1] &&
+          page.pieces[n + 1].at <= hits[i][0]
+        )
+          n++;
+        if (
+          range.comparePoint(
+            page.pieces[n].node,
+            hits[i][0] - page.pieces[n].at
+          ) >= 0
+        ) {
+          out.match = i + 1;
+          break;
+        }
+      }
+      return out;
+    }
+    function selectorOf(node) {
+      var el = node.nodeType === 1 ? node : node.parentElement;
+      var path = "";
+      for (; el; el = el.parentElement) {
+        var tag = el.localName;
+        var same = [].filter.call(
+          el.parentElement ? el.parentElement.children : [],
+          function (c) {
+            return c.localName === tag;
+          }
+        );
+        if (!/^[a-z][a-z0-9-]*$/.test(tag)) return "";
+        if (same.length > 1)
+          tag += ":nth-of-type(" + (same.indexOf(el) + 1) + ")";
+        path = tag + (path && " > " + path);
+        if (document.querySelectorAll(path).length === 1) break;
+      }
+      return path.length > 400 ? "" : path;
     }
     function fnv1a(str) {
       var h = 0x811c9dc5;
@@ -1692,7 +1745,7 @@
             "chat",
             "Chat"
           )) +
-      (OWN_WAY
+      (OWN_WAY && !TALK
         ? ""
         : iconButton(
             'id="blog-annot-talk" class="ba-ico" hidden title="' + TALK_TITLE + '"',
@@ -1993,17 +2046,36 @@
     on(window, "pageshow", function (e) {
       if (e.persisted) askStates();
     });
+    var HIT_STEP = 200;
+    function findHits(text, quote) {
+      var words = String(quote || "").match(/\S+/g) || [];
+      var steps = [];
+      for (var w = 0; w < words.length; w += HIT_STEP)
+        steps.push(
+          new RegExp(
+            (w ? "\\s*" : "") +
+              words
+                .slice(w, w + HIT_STEP)
+                .map(function (word) {
+                  return word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                })
+                .join("\\s*"),
+            w ? "y" : "g"
+          )
+        );
+      var hits = [];
+      for (var m; steps.length && (m = steps[0].exec(text));) {
+        var end = steps[0].lastIndex;
+        for (var i = 1; i < steps.length && end; i++) {
+          steps[i].lastIndex = end;
+          end = steps[i].test(text) ? steps[i].lastIndex : 0;
+        }
+        if (end) hits.push([m.index, end]);
+        steps[0].lastIndex = end || m.index + 1;
+      }
+      return hits;
+    }
     function findQuote(page, a) {
-      var words = String(a.quote || "").match(/\S+/g);
-      if (!words) return null;
-      var re = new RegExp(
-        words
-          .map(function (w) {
-            return w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          })
-          .join("\\s*"),
-        "g"
-      );
       function squash(t) {
         return String(t || "").replace(/\s+/g, "");
       }
@@ -2022,21 +2094,22 @@
       var after = squash(a.suffix);
       var best = null;
       var bestScore = -1;
-      page.hits = 0;
-      for (var m; (m = re.exec(page.text));) {
-        page.hits++;
-        var end = m.index + m[0].length;
+      var hits = findHits(page.text, a.quote);
+      page.hits = hits.length;
+      hits.forEach(function (hit, i) {
         var score =
           same(
-            squash(page.text.slice(Math.max(0, m.index - 80), m.index)),
+            squash(page.text.slice(Math.max(0, hit[0] - 80), hit[0])),
             before,
             true
-          ) + same(squash(page.text.slice(end, end + 80)), after, false);
+          ) +
+          same(squash(page.text.slice(hit[1], hit[1] + 80)), after, false) +
+          (a.matches === hits.length && a.match === i + 1 ? 0.5 : 0);
         if (score > bestScore) {
           bestScore = score;
-          best = [m.index, end];
+          best = hit;
         }
-      }
+      });
       if (!best) return null;
       var range = document.createRange();
       page.pieces.forEach(function (p) {
@@ -2552,6 +2625,11 @@
       }
       if (sel_info.diff) entry.diff = sel_info.diff;
       if (sel_info.kind) entry.kind = sel_info.kind;
+      if (sel_info.selector) entry.selector = sel_info.selector;
+      if (sel_info.match) {
+        entry.match = sel_info.match;
+        entry.matches = sel_info.matches;
+      }
       return entry;
     }
     function sendSaved(notes) {
@@ -3077,6 +3155,9 @@
             quote: a.quote || "",
             prefix: a.prefix || "",
             suffix: a.suffix || "",
+            selector: a.selector,
+            match: a.match,
+            matches: a.matches,
             intent: a.intent || DEFAULT_INTENT,
             note: a.comment || "",
           };
@@ -3326,17 +3407,42 @@
         if (!res.ok) throw new Error("Cockpit returned " + res.status);
       });
     }
+    function placeText(a) {
+      if (!a.selector) return "";
+      function words(text, cut) {
+        return String(text || "")
+          .replace(cut, "")
+          .replace(/["“”]/g, "'")
+          .replace(/\s+/g, " ")
+          .trim();
+      }
+      var before = words(
+        a.prefix,
+        String(a.prefix).length < CTX ? "" : /^\S*\s/
+      );
+      var after = words(a.suffix, String(a.suffix).length < CTX ? "" : /\s\S*$/);
+      return (
+        "Place: " +
+        a.selector +
+        (a.match ? ", match " + a.match + " of " + a.matches : "") +
+        (before ? ', after "' + before + '"' : "") +
+        (after ? ', before "' + after + '"' : "")
+      );
+    }
     function noteText(a) {
       var intent = a.intent || DEFAULT_INTENT;
       var quote = String(a.quote || "").replace(/\s+/g, " ").trim();
       if (quote.length > 1500) quote = quote.slice(0, 1500) + "…";
-      return (
+      var text =
         (intent === DEFAULT_INTENT ? "" : "[" + intent + "] ") +
         '"' +
         quote +
         '"' +
-        (a.comment ? " — " + a.comment.trim() : "")
-      );
+        (a.comment ? " — " + a.comment.trim() : "");
+      var place = placeText(a);
+      return place && text.length + place.length < 4000
+        ? text + "\n" + place
+        : text;
     }
     function reviewBatchJson(batch) {
       var first = batch.items[0];
@@ -4612,12 +4718,13 @@
     var talkSending = false;
     var talkSure = 0;
     var talkTick = null;
-    var TALK_OK = !!(
-      !OWN_WAY &&
-      window.MediaRecorder &&
-      navigator.mediaDevices &&
-      navigator.mediaDevices.getUserMedia
-    );
+    var TALK_OK = OWN_WAY
+      ? !!TALK
+      : !!(
+          window.MediaRecorder &&
+          navigator.mediaDevices &&
+          navigator.mediaDevices.getUserMedia
+        );
     var talkBox = document.createElement("div");
     talkBox.id = "blog-annot-talkbox";
     talkBox.setAttribute("role", "dialog");
@@ -4644,7 +4751,7 @@
       "</div>";
     talkBox.querySelector(".bat-next .ba-svg").insertAdjacentHTML("afterend", icon("again"));
     nameOnHold(talkBox);
-    if (!OWN_WAY) put(talkBox);
+    if (talkBtn) put(talkBox);
     var talkTa = talkBox.querySelector("textarea");
     function talkPart(name) {
       return talkBox.querySelector(".bat-" + name);
@@ -4662,7 +4769,7 @@
       else talkBox.removeAttribute("data-rec");
       talkPart("bar").hidden = !rec;
       talkTa.hidden = !it.live;
-      talkPart("stop").hidden = !rec || !it.live;
+      talkPart("stop").hidden = !rec || (!it.live && !TALK);
       talkPart("stop").disabled = talkSending;
       var sure = Date.now() < talkSure;
       setWords(talkPart("discard"), sure ? "Really discard?" : "Discard", sure);
@@ -4817,27 +4924,35 @@
     }
     function talkMeter(mine) {
       var an;
-      try {
-        an = mine.ctx.createAnalyser();
-        an.fftSize = 1024;
-        mine.ctx.createMediaStreamSource(mine.stream).connect(an);
-      } catch (e) {
-        return;
-      }
-      var buf = new Float32Array(an.fftSize);
-      var bar = talkPart("level").firstChild;
-      var since = Date.now();
-      mine.meter = setInterval(function () {
+      var buf;
+      if (!TALK)
+        try {
+          an = mine.ctx.createAnalyser();
+          an.fftSize = 1024;
+          mine.ctx.createMediaStreamSource(mine.stream).connect(an);
+          buf = new Float32Array(an.fftSize);
+        } catch (e) {
+          return;
+        }
+      else if (!mine.rec.level) return;
+      function loudness() {
+        if (TALK) return mine.rec.level();
         an.getFloatTimeDomainData(buf);
         var sum = 0;
         for (var i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
-        var v = Math.sqrt(sum / buf.length);
+        return Math.sqrt(sum / buf.length);
+      }
+      var bar = talkPart("level").firstChild;
+      var since = Date.now();
+      mine.meter = setInterval(function () {
+        var v = loudness();
+        if (v === null) return;
         bar.style.width = Math.round(Math.min(1, v * TALK_GAIN) * 100) + "%";
         if (v > 0.003) mine.sound = true;
         else if (
           !mine.sound &&
           !mine.quiet &&
-          mine.ctx.state === "running" &&
+          (TALK || mine.ctx.state === "running") &&
           Date.now() - since > TALK_QUIET_MS
         ) {
           mine.quiet = true;
@@ -4905,6 +5020,12 @@
       var text = talkTa.value.trim();
       keep(talkKey(it), text ? { text: text } : null);
     }
+    function talkMicOff(stream) {
+      if (TALK) return stream.close();
+      stream.getTracks().forEach(function (tr) {
+        tr.stop();
+      });
+    }
     function talkStart(last) {
       if (talk || talkPending || !LARRY || !TALK_OK) return Promise.resolve();
       followPage();
@@ -4912,30 +5033,36 @@
       talkRender("sending", "Mic…");
       var ctx = last ? last.ctx : null;
       try {
-        if (!last)
+        if (!last && !TALK)
           ctx = new (window.AudioContext || window.webkitAudioContext)();
         if (ctx && ctx.state === "suspended") ctx.resume();
       } catch (e) {
       }
       return Promise.all([
-        last ? last.stream : navigator.mediaDevices.getUserMedia({ audio: true }),
+        TALK
+          ? Promise.resolve().then(function () {
+              return TALK.open();
+            })
+          : last
+            ? last.stream
+            : navigator.mediaDevices.getUserMedia({ audio: true }),
         talkWords(ctx),
       ]).then(
         function (got) {
           var stream = got[0];
           if (!live || !talk || !talk.starting) {
-            stream.getTracks().forEach(function (tr) {
-              tr.stop();
-            });
+            talkMicOff(stream);
             if (ctx) ctx.close();
             talk = null;
             talkRender();
             return;
           }
-          var mime = talkMime();
-          var rec = mime
-            ? new MediaRecorder(stream, { mimeType: mime })
-            : new MediaRecorder(stream);
+          var mime = TALK ? "" : talkMime();
+          var rec = TALK
+            ? stream
+            : mime
+              ? new MediaRecorder(stream, { mimeType: mime })
+              : new MediaRecorder(stream);
           talk = {
             rec: rec,
             stream: stream,
@@ -5042,11 +5169,9 @@
       clearInterval(mine.meter);
       if (mine.stopWords) mine.stopWords();
       function micOff() {
-        mine.stream.getTracks().forEach(function (tr) {
-          tr.stop();
-        });
+        talkMicOff(mine.stream);
       }
-      if (!mine.next) micOff();
+      if (!mine.next || TALK) micOff();
       var length = Math.round(mine.started ? Date.now() - mine.started : 0);
       if (!mine.dropped && mine.chunks.length) {
         talkSending = true;
@@ -5059,7 +5184,7 @@
       ]).then(function (got) {
         var next = mine.next && !mine.cancelled && !mine.dropped && mine.chunks.length;
         if (!next) {
-          if (mine.next) micOff();
+          if (mine.next && !TALK) micOff();
           if (mine.ctx) mine.ctx.close();
         }
         talkSending = false;
@@ -5099,7 +5224,8 @@
           talkHandOver();
           return talkStart(mine);
         }
-        if (!mine.cancelled && (mine.send || !mine.live)) return talkSend();
+        if (!mine.cancelled && (mine.send || (!mine.live && !TALK)))
+          return talkSend();
         talkSay(
           !mine.live
             ? "Recorded, not sent."
@@ -5132,6 +5258,7 @@
         body.text = text;
         if (!it.whole) body.text_whole = false;
       }
+      if (TALK) return talkHand(body);
       var init = {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -5149,6 +5276,28 @@
             throw new Error("Cockpit returned " + res.status);
           }
         );
+      });
+    }
+    function talkHand(body) {
+      var timer;
+      return Promise.race([
+        Promise.resolve()
+          .then(function () {
+            return TALK.send(body);
+          })
+          .then(function (out) {
+            if (!out || out.ok === false)
+              throw new Error((out && out.error) || "there was no answer");
+            keep(SENT_FROM_KEY + body.page_url, { at: Date.now() });
+            return out;
+          }),
+        new Promise(function (_, fail) {
+          timer = setTimeout(function () {
+            fail(new Error("no answer in " + TALK_TIMEOUT_MS / 1000 + " s"));
+          }, TALK_TIMEOUT_MS);
+        }),
+      ]).finally(function () {
+        clearTimeout(timer);
       });
     }
     function talkWhy(err) {

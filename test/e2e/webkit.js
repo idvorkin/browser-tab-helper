@@ -113,7 +113,7 @@ try {
   await ev('window.full=false'); await sleep(3300);
   if ((await text()) !== null) await press('blog-annot-send-one');
   await sleep(300);
-  is('pressed again and again while storage refuses, the comment goes once', await ev(`calls.filter(c=>c.ask==='send').slice(${before}).map(c=>c.text)`), ['"quick brown fox" — dictated']);
+  is('pressed again and again while storage refuses, the comment goes once', await ev(`calls.filter(c=>c.ask==='send').slice(${before}).map(c=>c.text)`), ['"quick brown fox" — dictated\nPlace: p, after "The", before "moved on."']);
   is('with room again, nothing is left to say or to ask', [await ev(`${R}.querySelector('[role=alert]')`), await ev(`(()=>{const e=new Event('beforeunload',{cancelable:true});dispatchEvent(e);return e.defaultPrevented})()`)], [null, false]);
   is('it goes at the end', await close(), { ok: true });
 } catch (error) { bad++; console.log('FAIL', error.stack ?? error); } finally { v.close(); srv.stop(true); }

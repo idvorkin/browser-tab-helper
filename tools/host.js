@@ -18,11 +18,14 @@ import { fileURLToPath } from 'node:url';
 import { isBlocked, parseBlockList } from '../src/lib/block-list.js';
 import { COMMENT_ACTIONS, noAnswer } from '../src/lib/comments.js';
 import { readRequest, sendProblem, sendRequest, trimAnswer } from '../src/lib/page-chat.js';
+import { pickTalk, talkProblem, talkRequest } from '../src/lib/page-talk.js';
 import { callCockpit, configPath, readCockpit } from './cockpit.js';
 import { isEntryPoint, requireMacOS } from './entry.js';
 
 export const HOST_NAME = 'browser_tab_helper';
 const ANSWER_TIMEOUT_MS = 2000;
+// The server writes down what was said before it answers. Just inside the 87 s the worker waits.
+const TALK_TIMEOUT_MS = 85_000;
 const MAX_REQUEST_BYTES = 64 * 1024;
 
 const SELF = fileURLToPath(import.meta.url);
@@ -169,13 +172,21 @@ function blockList() {
 }
 
 /** Runs one request of the extension's. The worker has checked the page too; this does not rely on it. */
-async function answerExtension({ ask, page_url, page, title, text, id, after }) {
+async function answerExtension({ ask, page_url, page, title, text, id, after, talk }) {
   const { sites, problem } = blockList();
   if (ask === 'page-chat-sites') return sites ? { ok: true, sites } : { ok: false, error: problem };
-  if (ask !== 'page-chat-send' && ask !== 'page-chat-read') throw new Error('unknown request');
+  if (!['page-chat-send', 'page-chat-read', 'page-talk-send'].includes(ask)) throw new Error('unknown request');
   if (!sites) throw new Error(`comments are not set up: ${problem}`);
   const sending = ask === 'page-chat-send';
-  if (isBlocked(sending ? page_url : page, sites)) throw new Error('this site is on the block list, or is not a web page');
+  const talking = ask === 'page-talk-send';
+  if (isBlocked(talking ? talk?.page_url : sending ? page_url : page, sites)) throw new Error('this site is on the block list, or is not a web page');
+  if (talking) {
+    const picked = pickTalk(talk);
+    const wrong = talkProblem(picked);
+    if (wrong) throw new Error(wrong);
+    const answer = await callCockpit(readCockpit({ path: configPath() }), talkRequest(picked), TALK_TIMEOUT_MS);
+    return { ok: true, text_used: answer.text_used === true };
+  }
   const wrong = sending
     ? sendProblem({ title, text, id })
     : after !== undefined && typeof after !== 'string' && 'the last message is not named';

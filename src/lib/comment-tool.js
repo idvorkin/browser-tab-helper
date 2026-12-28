@@ -1,6 +1,7 @@
 // R11: what the worker decides about the comment tool. The worker does the asking and the injecting.
 import { isBlocked } from './block-list.js';
 import { pageAddress } from './page-chat.js';
+import { pickTalk } from './page-talk.js';
 
 /** The menu entry's id and the command's name. */
 export const COMMENT_PAGE = 'comment-page';
@@ -24,9 +25,11 @@ export function toolRequest(message, sender, isOpen) {
   if (!sender.tab || sender.frameId !== 0 || !isOpen) return no('the comment tool is not open here');
   if (sender.tab.incognito) return no('no comments in a private window');
   const { ask } = message;
-  if (ask !== 'send' && ask !== 'read') return no('unknown request');
-  const page = pageAddress(ask === 'send' ? message.page_url : message.page);
+  if (!['send', 'read', 'talk-open', 'talk-send'].includes(ask)) return no('unknown request');
+  const page = pageAddress(ask === 'talk-open' ? sender.url : ask === 'read' ? message.page : message.page_url);
   if (!page || new URL(page.url).origin !== new URL(sender.url).origin) return no('that is another page');
+  if (ask === 'talk-open') return { url: page.url, ask };
+  if (ask === 'talk-send') return { url: page.url, ask: 'page-talk-send', what: { talk: { ...pickTalk(message), page_url: page.url } } };
   return ask === 'send'
     ? { url: page.url, ask: 'page-chat-send', what: { page_url: page.url, title: message.title, text: message.text, id: message.id } }
     : { url: page.url, ask: 'page-chat-read', what: { page: page.url, after: message.after } };

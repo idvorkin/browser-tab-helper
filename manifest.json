@@ -13,6 +13,7 @@
     "clipboardRead",
     "nativeMessaging",
     "contextMenus",
+    "offscreen",
     "debugger"
   ],
   "host_permissions": ["<all_urls>"],
