@@ -623,7 +623,10 @@ $('layout-file').addEventListener('change', (event) => report('Restore', async (
   const skipped = outcome.skipped.length
     ? ` Skipped ${outcome.skipped.map((tab) => tab.title || 'a placeholder').join(', ')}.`
     : '';
-  toast(`Restored ${plural(outcome.windows, 'window')}: ${outcome.opened} opened, ${outcome.moved} moved.${skipped}`);
+  const failed = outcome.failed.length
+    ? ` Could not place ${outcome.failed.map(({ what }) => what).join(', ')}.`
+    : '';
+  toast(`Restored ${plural(outcome.windows, 'window')}: ${outcome.opened} opened, ${outcome.moved} moved.${skipped}${failed}`);
 }));
 
 $('open-section').addEventListener('click', () => report('Open section', async () => {

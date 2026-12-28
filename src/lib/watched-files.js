@@ -24,6 +24,7 @@ export const WATCHED_FILES = [
   'src/lib/page-scripts.js',
   'src/lib/page-talk.js',
   'src/lib/reload.js',
+  'src/lib/restore.js',
   'src/lib/sections.js',
   'src/lib/settings.js',
   'src/lib/titles.js',
