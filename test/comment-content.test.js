@@ -26,13 +26,13 @@ function page({ href = 'https://a.test/story', held = {}, fails = false, stale =
       createElement: () => ({
         style: {},
         setAttribute() {},
-        attachShadow: ({ mode }) => { state.modes.push(mode); return { closed: true, children: [state.home], append: (el) => { if (!state.inRoot.includes(el)) state.inRoot.push(el); } }; },
+        attachShadow: ({ mode }) => { state.modes.push(mode); return { closed: true, addEventListener() {}, children: [state.home], append: (el) => { if (!state.inRoot.includes(el)) state.inRoot.push(el); } }; },
         remove() { for (const list of [state.attached, state.inRoot]) if (list.includes(this)) list.splice(list.indexOf(this), 1); },
       }),
       documentElement: { append: (el) => state.attached.push(el) },
     },
     chrome: {
-      runtime: { id: 'ours', sendMessage: async (message) => { state.sent.push(message); return state.reply; } },
+      runtime: { id: 'ours', getManifest: () => ({ name: 'The Helper' }), sendMessage: async (message) => { state.sent.push(message); return state.reply; } },
       storage: {
         local: {
           get: async () => structuredClone(state.held),
@@ -273,6 +273,7 @@ test('sending and reading are messages to the extension, and a cut-off tool says
   assert.equal(out.ok, false);
   assert.match(out.error, /reload this page/i);
   assert.equal(out.unknown, undefined, 'it did not go');
+  assert.match(it.state.said(), /^The Helper was updated\. Reload this page/, 'and the page says it plainly, not only the tool');
   assert.equal(it.state.sent.length, 2);
   assert.throws(() => way.storage.setItem('draft', 'words'), /reload this page/i);
   assert.match(it.state.said(), /reload this page/i);
@@ -285,4 +286,16 @@ test('a tool left over from before an extension reload is not doubled', async ()
   const it = page({ stale: true });
   assert.match((await it.open()).error, /reload this page/i);
   assert.equal(it.state.attached.length, 0);
+});
+
+// "Words are never lost" (R11): the tool drops a comment once an answer does not say ok: false.
+test('only an answer that says ok counts as sent', async () => {
+  const it = page();
+  await it.open();
+  const send = async (reply) => { it.state.reply = reply; return { ...(await it.context.annotateTransport.send({ page_url: it.url.href, title: 'A', text: 'x', id: 'blog-1234abcd' })) }; };
+  for (const reply of [{ error: 'Error: storage broke' }, {}, undefined]) {
+    assert.deepEqual(await send(reply), { ok: false, error: 'The extension could not do that.', unknown: true });
+  }
+  assert.deepEqual(await send({ ok: false, error: 'the comment is empty' }), { ok: false, error: 'the comment is empty' });
+  assert.deepEqual(await send({ ok: true, messages: [] }), { ok: true, messages: [] });
 });

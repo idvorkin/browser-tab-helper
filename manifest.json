@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Browser Tab Helper",
+  "name": "IG Web Helper",
   "version": "0.1.0",
   "description": "Catches duplicate tabs, lists every tab, saves and restores layouts, and tells local tools what page is in front.",
   "permissions": [

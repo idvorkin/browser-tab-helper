@@ -81,7 +81,7 @@ export function installHost({ platform = process.platform, dir = defaultManifest
   const manifestPath = join(dir, `${HOST_NAME}.json`);
   const manifest = {
     name: HOST_NAME,
-    description: 'Browser tab helper: the front page for local tools',
+    description: `${JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')).name}: the front page for local tools`,
     path: launcherPath,
     type: 'stdio',
     allowed_origins: [`chrome-extension://${extensionId}/`],

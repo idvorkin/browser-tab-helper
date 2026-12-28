@@ -90,10 +90,13 @@ const send = (message, sender = {}) => new Promise((done) => {
 const NOTE = { ask: 'send', page_url: 'https://a.test/story', title: 'T', text: 'words', id: 'blog-1234abcd' };
 const toServer = () => world.asked.filter(({ ask }) => ask !== 'page-chat-sites');
 
-test('the icon has one right-click entry, and a plain click is still the list', async () => {
+test('the icon and the page have one right-click entry each, selected text its own, and a plain click is still the list', async () => {
   chrome.runtime.onInstalled.fire({});
   await settle();
-  assert.deepEqual(world.menus, [{ id: 'comment-page', title: 'Comment on this page', contexts: ['action'] }]);
+  assert.deepEqual(world.menus, [
+    { id: 'comment-page', title: 'Comment on this page', contexts: ['action', 'page'] },
+    { id: 'comment-selection', title: 'Comment on “%s”', contexts: ['selection'] },
+  ]);
   await start();
   chrome.action.onClicked.fire(world.tabs.get(7));
   await settle();
@@ -108,6 +111,30 @@ test('a press puts the tool into that one document, and the command does the sam
     for (const { target } of world.scripts.slice(2)) assert.deepEqual(target, { tabId: 7, documentIds: ['doc1'] });
     assert.deepEqual(world.scripts[4].args, [['id']]);
     assert.deepEqual(toServer(), [], 'nothing is sent or read by a press');
+  }
+});
+
+// The ask: right-click highlighted words and start a comment on them, with the same limits as the icon's entry.
+test('the entry on selected text opens the tool and starts a comment, and never takes an open tool away', async () => {
+  const pressText = async () => {
+    chrome.contextMenus.onClicked.fire({ menuItemId: 'comment-selection' }, world.tabs.get(7));
+    await settle();
+  };
+  await start();
+  await pressText();
+  assert.deepEqual(kinds().slice(-2), ['showComments', 'commentOnSelection']);
+  world.scripts = [];
+  await pressText();
+  assert.deepEqual(kinds(), ['whereAmI', 'commentOnSelection']);
+  world.page = { results: { commentOnSelection: { ok: false, error: 'Highlight the words' } } };
+  await pressText();
+  assert.equal(world.titles.at(-1).title, 'Highlight the words');
+
+  for (const refused of [{ url: 'https://work.example/a' }, { page: { results: { readSelection: true } } }, { incognito: true }]) {
+    await start(refused);
+    await pressText();
+    assert.ok(!kinds().some((kind) => /comments\.js|annotate|Comments$|commentOn/.test(kind)), JSON.stringify(refused));
+    assert.match(world.titles.at(-1).title, /^No comments/);
   }
 });
 

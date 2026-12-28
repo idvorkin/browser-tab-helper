@@ -1281,6 +1281,18 @@ async function main() {
       await until('the note box', async () => (await inTool(['blog-annot-text', 'value'])) !== null);
       await browser.send('Input.insertText', { text: 'needs an example' }, session);
       equal(await inTool(['blog-annot-text', 'value']), 'needs an example');
+      // Vimium and its like leave the keys alone where the element in focus can be written in. They keep Escape, and take the
+      // focus away instead. A page that does the same stands in for them.
+      const looksWritable = () => browser.evalIn(session, 'document.activeElement.isContentEditable');
+      const boxShown = async () => Boolean(await inTool(['blog-annot-text', 'at']));
+      equal(await looksWritable(), true, 'such an extension sees a text field');
+      await browser.evalIn(session, 'document.activeElement.blur()');
+      await until('the box closes at that Escape', async () => !(await boxShown()));
+      equal(await looksWritable(), false, 'and has its keys back');
+      await browser.evalIn(session, "getSelection().selectAllChildren(document.getElementById('text'))");
+      await inWorker(`chrome.contextMenus.onClicked.dispatch({ menuItemId: 'comment-selection' }, await chrome.tabs.get(${tab}))`);
+      await until('the box opens again from the entry on selected text', boxShown);
+      equal(await inTool(['blog-annot-text', 'value']), 'needs an example', 'with its words');
       equal(await browser.evalIn(session, "[document.documentElement.outerHTML.includes('needs an example'), localStorage.length, typeof window.blogAnnotate, typeof window.annotateTransport]"),
         [false, siteKeeps, 'undefined', 'undefined'], 'what the page can look up');
       // Chromium's search does look into a closed root, so a match is no failure (R11, Privacy). Handing over the words is.

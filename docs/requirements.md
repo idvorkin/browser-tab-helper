@@ -202,8 +202,11 @@ own thread. The answers show beside the page.
 
 - **Comment on this page** in the toolbar icon's right-click menu puts the comment tool on the page in front. Choosing
   it again takes the tool away. A plain click on the icon still opens the list (R4).
+- The same entry is in the page's own right-click menu. On selected text it is **Comment on “…”** instead, which opens the
+  tool if it is not open and starts a comment on that text. All the limits below hold for both, and what stops them shows
+  on the icon. Neither needs a new permission.
 - The same is a command with no default key, since a browser gives an extension four default keys at most and the card
-  has them. Set one at `edge://extensions/shortcuts`. "A press" below is either way.
+  has them. Set one at `edge://extensions/shortcuts`. "A press" below is any of these.
 - The tool never comes by itself: not on a page load, not after a reload, not in another tab.
 - With the tool on, selecting text shows a **Comment** bubble. It opens a note box with **Save** and **Send**.
   - **Save** keeps the comment on the page and sends nothing. Enter twice also saves, for dictation.
@@ -302,9 +305,12 @@ own thread. The answers show beside the page.
 - A page that changes in place (a video site's next video): the comments, the chat and the address follow it. A note box
   already open stays with the page it was opened on.
 - A page's own open dialog may keep the focus or cover the tool. Close it first.
-- Vimium-style extensions cannot see the text field in a closed root (R2 uses an open one for that reason) and may take
-  letters. Turn on their insert mode, or exclude the site.
-- When the extension reloads (R9) with the tool open, that tool is cut off: it says so on Send, and to reload the page.
+- Vimium-style extensions cannot see the text field in a closed root (R2 uses an open one for that reason). So while a box
+  of the tool has the focus, the tool's host element says it is editable: letters all arrive, and Vimium does nothing. With
+  the focus anywhere else its keys work as ever, with the tool open too. Vimium keeps Escape and only takes the focus away.
+  The tool sees that and closes the box, as Escape does.
+- When the extension reloads (R9) with the tool open, that tool is cut off: at the next word or Send it says so in the
+  corner, and to reload the page.
   The words typed until then are kept.
 - With the host missing the tool does not start, and says how to install it. If it stops later, Send says so and keeps
   the comment.

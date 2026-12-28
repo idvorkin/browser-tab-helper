@@ -4,6 +4,8 @@ import { pageAddress } from './page-chat.js';
 
 /** The menu entry's id and the command's name. */
 export const COMMENT_PAGE = 'comment-page';
+/** The id of the menu entry on selected text. */
+export const COMMENT_SELECTION = 'comment-selection';
 
 /** Why a page gets no tool before anyone is asked anything, or null. */
 export function pressProblem({ url, incognito }) {

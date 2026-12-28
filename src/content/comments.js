@@ -7,10 +7,13 @@
   const HOST_ID = 'browser-tab-helper-comments';
   // The bar ends the site's name, so that no port or longer name begins with it.
   const PREFIX = `comments|${location.origin}|`;
-  const RELOAD = 'The extension was reloaded. Copy your words, then reload this page.';
+  // Asked for now: it cannot be once the extension reloads.
+  const { name: NAME } = chrome.runtime.getManifest();
+  const RELOAD = `${NAME} was updated. Reload this page to go on. Your saved words are kept: copy any you typed just now.`;
   const UNSAVED = 'Your last words are not saved: the browser\'s storage refuses them. Keep this page open, or copy them.';
   const RETRY_MS = 3000;
   const NOTICE_MS = 12_000;
+  const BUBBLE_MS = 1500;
   // The comment tool reads storage at once, the extension's storage answers later: so a copy here, written through.
   const words = new Map();
   const unsaved = new Set();
@@ -109,15 +112,49 @@
     }
   };
 
+  const cutOff = () => {
+    tell(RELOAD);
+    return RELOAD;
+  };
+
   const ask = async (message) => {
     // Gone once the extension reloads. This copy of the script is then cut off from it.
-    if (!chrome.runtime?.id) return { ok: false, error: RELOAD };
+    if (!chrome.runtime?.id) return { ok: false, error: cutOff() };
     try {
-      return await chrome.runtime.sendMessage({ type: 'page-comment', ...message });
+      const out = await chrome.runtime.sendMessage({ type: 'page-comment', ...message });
+      // The tool takes any answer without `ok: false` as sent, and then drops the comment.
+      return typeof out?.ok === 'boolean' ? out : { ok: false, error: 'The extension could not do that.', unknown: true };
     } catch {
       // Asked, and no answer: it may have done it.
-      return { ok: false, error: chrome.runtime?.id ? 'The extension did not answer.' : RELOAD, unknown: true };
+      return { ok: false, error: chrome.runtime?.id ? `${NAME} did not answer, so it may have gone. Sending it again is safe.` : cutOff(), unknown: true };
     }
+  };
+
+  const isTextBox = (el) => el.localName === 'textarea' || el.localName === 'input';
+
+  // Vimium and its like take letters unless what has the focus can be written in. Into a closed root they cannot see, so
+  // while a box in it has the focus, its host says that it can. The attribute, since the CSS property does not count there.
+  const lookEditable = ({ target }) => {
+    if (isTextBox(target)) host?.setAttribute('contenteditable', 'true');
+  };
+
+  // Those extensions also keep Escape in a text box to themselves, and only take the focus away. No other loss of the
+  // focus looks like that one: the window keeps it, nothing else gets it, no mouse did it, and the box is still there. So
+  // then the tool gets its Escape.
+  let mouse = false;
+  // A click moves the focus right after its mousedown, before any timer runs.
+  const noteMouse = () => {
+    mouse = true;
+    setTimeout(() => { mouse = false; });
+  };
+  const passEscape = ({ target, relatedTarget }) => {
+    host?.removeAttribute('contenteditable');
+    if (!isTextBox(target) || relatedTarget || !document.hasFocus() || mouse) return;
+    const from = root;
+    setTimeout(() => {
+      if (root !== from || root.activeElement || !target.isConnected || !target.getClientRects().length) return;
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
+    });
   };
 
   // As pageAddress in src/lib/page-chat.js, which a script in a page cannot import. A test holds the two together, and
@@ -157,6 +194,9 @@
       host.style.cssText = ['all: initial', 'position: absolute', 'top: 0', 'left: 0', 'z-index: 2147483647', '-webkit-user-select: none', 'user-select: none']
         .map((rule) => `${rule} !important`).join('; ');
       root = host.attachShadow({ mode: 'closed' });
+      root.addEventListener('focusin', lookEditable);
+      root.addEventListener('focusout', passEscape);
+      window.addEventListener('mousedown', noteMouse, true);
       window.annotateRoot = root;
       window.annotateTransport = {
         send: ({ page_url, title, text, id }) => ask({ ask: 'send', page_url, title, text, id }),
@@ -183,6 +223,22 @@
       return { ok: true };
     },
 
+    /** Opens the note box on the text selected in the page, as a press on the tool's own Comment bubble does. */
+    async comment() {
+      const bubble = root?.querySelector('#blog-annot-btn');
+      if (!bubble) return { ok: false, error: 'The comment tool did not start on this page.' };
+      // The tool looks at the selection after this. Only the tool gets it: it does not leave the root.
+      root.dispatchEvent(new MouseEvent('mouseup'));
+      for (const until = performance.now() + BUBBLE_MS; performance.now() < until;) {
+        await new Promise((done) => setTimeout(done, 30));
+        if (bubble.getClientRects().length) {
+          bubble.click();
+          return { ok: true };
+        }
+      }
+      return { ok: false, error: 'Highlight the words in the page, then press Comment.' };
+    },
+
     /** With `why`, the tool goes by itself and not on a press, so a notice stays in the page for a moment. */
     async close(why) {
       if (!host) return { ok: true };
@@ -200,6 +256,7 @@
       host = null;
       root = null;
       notice = null;
+      window.removeEventListener('mousedown', noteMouse, true);
       chrome.storage.onChanged.removeListener(onChanged);
       return kept ? { ok: true } : { error: 'Closed, but the last words are kept only until this page closes.' };
     },
