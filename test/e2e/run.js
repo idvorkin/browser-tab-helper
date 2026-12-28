@@ -281,6 +281,13 @@ function startPages() {
         </script>`;
     }
     // Hangs for good once loaded, as a stuck page does: script injection and CDP input then never answer.
+    // On a site of its own: Chromium may give the next page of the same site the renderer of a hung tab just closed, and
+    // that page then never loads. It resolves every name under localhost to loopback.
+    if (pathname.startsWith('/hang') && !req.headers.host.startsWith('hung.localhost')) {
+      res.writeHead(302, { location: `http://hung.localhost:${req.socket.localPort}${req.url}` });
+      res.end();
+      return;
+    }
     if (pathname.startsWith('/hang')) {
       body = '<!doctype html><title>Hung</title><input id=f autofocus><script>setTimeout(() => { for (;;); }, 300)</script>';
     }
