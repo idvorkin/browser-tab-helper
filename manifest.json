@@ -12,6 +12,7 @@
     "scripting",
     "clipboardRead",
     "nativeMessaging",
+    "contextMenus",
     "debugger"
   ],
   "host_permissions": ["<all_urls>"],
@@ -52,6 +53,9 @@
     "dup-keep": {
       "suggested_key": { "default": "Alt+Shift+K" },
       "description": "Duplicate: keep both, stop asking about this URL for an hour"
+    },
+    "comment-page": {
+      "description": "Comment on this page, or take the comment tool away"
     }
   },
   "content_scripts": [

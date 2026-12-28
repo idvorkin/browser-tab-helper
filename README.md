@@ -28,6 +28,16 @@ Node 22 or later.
    (`~/Library/Application Support/Google/Chrome/NativeMessagingHosts`). Run the extension in one browser at a time:
    the last host started takes the socket.
 
+To run it from a folder that no branch switch or clean-up touches, load a copy instead, and install the host from that
+copy too. The same line updates it later; with Developer mode on, the extension then reloads itself within a minute:
+
+```bash
+D="$HOME/Applications/Edge extensions/browser-tab-helper"; mkdir -p "$D" && git archive HEAD | tar -x -C "$D"
+```
+
+The id comes from the folder's path, so a copy is a new extension to the browser, with settings of its own. Remove the
+one loaded from the checkout.
+
 The toolbar icon (or the extension's Options entry) opens the list page. The red badge counts tabs that could close
 with nothing lost.
 
@@ -173,6 +183,37 @@ script is added to every page.
 **When the socket is missing**, the host is not installed or Edge is not running. Callers should fall back to
 AppleScript for the title and URL, and say to run `node tools/host.js install`.
 
+## Comment on any page
+
+Right-click the toolbar icon and choose **Comment on this page**. Highlight words, write, press **Send**, and the comment
+goes to your agent's chat, on that page's own thread. The answers show under **Chat** in the corner. Choose it again to
+take the tool away; what you typed is kept. It has no default key: set one at `edge://extensions/shortcuts`.
+
+It is off everywhere until both of these are there:
+
+1. The native host (above), on a Mac where the `larry` command is set up. The host reads the chat's address and credential
+   from that command's settings when it sends, and gives them to nobody.
+2. A block list: a JSON list of the sites where the tool must never start. Each name covers its subdomains. It is not in
+   this repo, and an empty or broken list counts as none.
+
+   ```json
+   ["work.example", "bank.example"]
+   ```
+
+   in `~/Library/Application Support/browser-tab-helper/comment-block.json`.
+
+Nothing leaves before you press Send; the tool's boxes also turn off Edge's text prediction and spelling check, which
+would send your words to Microsoft as you type. Then it is the quote, the note, the page's title and its address, without the `#`
+part and without its query, except the names listed in `src/data/page-query.js` (a video's `v`). It never starts in a
+private window. A page set on it can read what you type into the tool while you type it, and can test guesses
+at the text the tool shows, so put every site that must not know on the block list.
+
+It also never starts on a page with a password field, hidden ones and those in frames included, and sends nothing from one.
+If a login form appears later, the next Send does not go out: the tool closes, says why, and keeps your words.
+
+The tool is the blog's own, packed in `src/vendor/annotate.js`. To take a newer one:
+`node tools/update-annotate.js <blog checkout> [commit]`.
+
 ## The bridge: local tools drive the browser
 
 Off unless switched on at the bottom of the list page. A service worker cannot listen on a port, so the extension is the
@@ -214,6 +255,7 @@ window. `activate` first if that matters. `type` and `key` are not affected.
 ```bash
 npm test             # every unit test, no dependencies and no browser
 npm run test:e2e     # the extension in a throwaway headless Chromium; about 3 minutes
+npm run test:webkit  # optional: the comment tool in the Mac's own WebKit, with no window; needs bun 1.4 and nothing else
 ```
 
 `test:e2e` uses Playwright's cached Chromium or `$CHROMIUM`, never an installed Chrome, with a temp profile and temp paths.

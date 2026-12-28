@@ -7,9 +7,11 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defaultManifestDir, encodeFrame, extensionIdForPath, frameReader, HOST_NAME, installHost, socketPath, stableNodePath } from '../tools/host.js';
+import { ANY_RUNTIME, defaultManifestDir, encodeFrame, extensionIdForPath, frameReader, HOST_NAME, installHost, requireNode, socketPath, stableNodePath } from '../tools/host.js';
 
 const HOST = fileURLToPath(new URL('../tools/host.js', import.meta.url));
+// These tests start the host with whatever runs them, which need not be Node.
+process.env[ANY_RUNTIME] = '1';
 const ORIGIN = 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/';
 
 function tempDir() {
@@ -304,7 +306,7 @@ test('the installed launcher starts the host with no PATH at all', async () => {
   const root = tempDir();
   const { launcherPath } = installHost({ dir: join(root, 'hosts'), extensionId: 'a'.repeat(32) });
   const sock = join(root, 'launched.sock');
-  const child = spawn(launcherPath, [ORIGIN], { env: { BROWSER_TAB_HELPER_SOCK: sock }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(launcherPath, [ORIGIN], { env: { BROWSER_TAB_HELPER_SOCK: sock, [ANY_RUNTIME]: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
   const exited = new Promise((done) => child.on('exit', done));
   await new Promise((done) => child.stderr.on('data', (chunk) => { if (chunk.toString().includes('listening')) done(); }));
   assert.ok(statSync(sock).isSocket());
@@ -375,4 +377,24 @@ test('the launcher names Homebrew node by its opt link, which survives brew upgr
   assert.equal(stableNodePath('/opt/homebrew/Cellar/node/26.13.0_2/bin/node'), '/opt/homebrew/opt/node/bin/node');
   assert.equal(stableNodePath('/usr/local/Cellar/node@22/22.11.0/bin/node'), '/usr/local/opt/node@22/bin/node');
   assert.equal(stableNodePath('/Users/me/.local/share/mise/installs/node/22/bin/node'), '/Users/me/.local/share/mise/installs/node/22/bin/node');
+});
+
+test('only Node installs or runs the host', () => {
+  assert.doesNotThrow(() => requireNode({ node: '22.0.0' }, {}));
+  for (const other of ['bun', 'deno', 'electron']) {
+    assert.throws(() => requireNode({ node: '22.0.0', [other]: '1.0' }, {}), new RegExp(`Node.*${other}`));
+    assert.doesNotThrow(() => requireNode({ node: '22.0.0', [other]: '1.0' }, { [ANY_RUNTIME]: '1' }));
+  }
+});
+
+test('under another runtime the host starts nothing and install writes nothing', { skip: process.versions.bun ? false : 'this is Node' }, () => {
+  const dir = tempDir();
+  const env = { ...process.env, BROWSER_TAB_HELPER_SOCK: join(dir, 'c', 'h.sock') };
+  delete env[ANY_RUNTIME];
+  for (const args of [[ORIGIN], ['install', '--dir', join(dir, 'hosts')]]) {
+    const { status, stdout, stderr } = spawnSync(process.execPath, [HOST, ...args], { env, encoding: 'utf8', timeout: 5000 });
+    assert.deepEqual([status, stdout], [1, '']);
+    assert.match(stderr, /needs Node/);
+  }
+  assert.ok(!existsSync(join(dir, 'c')) && !existsSync(join(dir, 'hosts')));
 });

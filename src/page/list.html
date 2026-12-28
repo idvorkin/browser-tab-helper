@@ -51,6 +51,20 @@
     <div id="selection-bar" class="selection-bar" hidden></div>
   </header>
 
+  <section id="comment-setup" class="comment-setup" hidden>
+    <h2>Comments are off: <span id="comment-problem"></span></h2>
+    <p>Comment on this page works once the native host runs and a block list names the sites where it must never start.</p>
+    <ol>
+      <li>Install the native host, as the README says, and restart the browser.</li>
+      <li>Write the block list, with at least one site. A name covers its subdomains too.
+        <pre>~/Library/Application Support/browser-tab-helper/comment-block.json
+
+["work.example", "bank.example"]</pre></li>
+      <li>Try again. A change to the list counts at once.</li>
+    </ol>
+    <button id="comment-setup-close">Close</button>
+  </section>
+
   <main id="sections"></main>
 
   <footer>

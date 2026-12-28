@@ -2,11 +2,11 @@
 
 What this extension must do. Manifest V3, plain JavaScript modules, no build step, no runtime dependencies. URL, grouping
 and layout logic stays pure, in `src/lib/`, so it is tested with `node --test` and no browser. Only `background.js`, the
-banner, the Docs content script and the list page touch `chrome.*`.
+banner, the content scripts and the list page touch `chrome.*`.
 
 Permissions: `tabs`, `tabGroups`, `storage`, `sessions` (undo), `alarms` (self-reload, bridge polling), `scripting`
 (reading a selection on request, drawing the card), `clipboardRead` (Open section), `nativeMessaging` (R7), `debugger` (R8
-clicks and typing only), and `<all_urls>` host access.
+clicks and typing only), `contextMenus` (R11), and `<all_urls>` host access.
 
 ## R1. Same page: the normalizer
 
@@ -157,6 +157,8 @@ Gives local tools the page in front and its selected text, without turning on th
   no selection.
 - A masked field's selection is never read: `type=password`, `autocomplete` containing `password`, or computed
   `-webkit-text-security` other than `none`.
+- Only Node installs and runs the host. Another runtime is refused: one may send requests, and so the chat's credential,
+  through a proxy named in the environment. The host itself never uses such a proxy.
 - `host install [extension id]` writes Edge's host manifest. By default it allows the id Edge gives an unpacked extension
   loaded from the checkout. macOS only: elsewhere it fails clearly unless given a directory.
 - When the host is missing, callers fall back to AppleScript for the title and URL, and say how to install the host.
@@ -190,3 +192,150 @@ Off unless switched on from the list page. A service worker cannot listen on a p
   to the right, and that window comes to the front. The call page stays in view.
 - If that window already has the page open, it shows that tab again.
 - With no second window, or only minimized, popup or private ones, the link opens as usual. No other page is affected.
+
+## R11. Comment on any page
+
+Highlight words on any web page, write a comment, press Send, and it lands in the chat with your agent, on that page's
+own thread. The answers show beside the page.
+
+**What you see**
+
+- **Comment on this page** in the toolbar icon's right-click menu puts the comment tool on the page in front. Choosing
+  it again takes the tool away. A plain click on the icon still opens the list (R4).
+- The same is a command with no default key, since a browser gives an extension four default keys at most and the card
+  has them. Set one at `edge://extensions/shortcuts`. "A press" below is either way.
+- The tool never comes by itself: not on a page load, not after a reload, not in another tab.
+- With the tool on, selecting text shows a **Comment** bubble. It opens a note box with **Save** and **Send**.
+  - **Save** keeps the comment on the page and sends nothing. Enter twice also saves, for dictation.
+  - **Send** sends that one comment. **Send to Larry** in the corner sends every saved one on this page.
+- **Chat** in the corner opens the page's conversation: answers, and a box to write without a quote. There Enter is
+  Send. Line breaks never send, unlike on the blog: dictation often pastes its text, and pasted text must not send
+  itself.
+- Escape closes the box in front and keeps its words. It does not also reach the page.
+- It is the same tool the blog uses (`annotate.js`), packed with the extension. There is no second one. The packed copy
+  names the commit it came from. Its comments and its default server address are taken out, and nothing else is changed.
+- A page that brings its own (`window.blogAnnotate`) keeps its own. The press puts nothing there and says so.
+
+**Words are never lost**
+
+- Taking the tool away, Escape, a reload or closing the tab keeps what was typed. It is there when the tool next opens
+  on that page, marked unfinished.
+- A comment that could not be sent stays, says why, and has **Retry**. It is never sent again by itself. A retry after
+  an answer that got lost makes no second message.
+- If the words cannot be kept, the tool says so at once, does not close, and the browser asks before the tab closes. It
+  keeps trying, and the message goes when they are saved.
+- After Back, the earlier page's tool still works. A press takes away only the tool of the page in front.
+
+**Privacy**
+
+- Nothing goes out before you press Send: no address, no check that anyone is there, and no reading of the page's
+  thread. Reading starts once something was sent from that page.
+- That holds for the browser's own help too. Edge sends what is typed in any text box to Microsoft while you type, for its
+  text prediction, and a browser may do the same for spelling. The tool's boxes say no to both, so they have no
+  predictions and no red lines under words.
+- A message holds the quote, the note with its kind if one was picked (fix, cut, question…), the page's title and its
+  address, and an id of its own so a retry is recognised. Nothing else.
+- The address goes without its `#` part, a user name or password, and its whole query. The only exception is a short
+  list of sites whose query says which page it is, such as a video's id, and there only the listed names stay. Anything
+  not on the list is dropped, so nobody has to guess what looks like a login. A secret in the path or the title cannot
+  be recognised: such sites belong on the block list.
+- Sending and reading go through the native host. The page never holds the chat server's address or credential, and
+  neither does the extension: the host reads both when needed, from where the `larry` command keeps them.
+- **What a page set on it can still read:** everything typed, dictated or pasted into a text box of the tool, and a
+  draft that is in the box, while the cursor is there. It can also put words of its own into that box, as late as the
+  moment you send. It cannot press Send. **The block list is the real protection:** list every site that must not
+  know what you write about it.
+- **It can also search what the tool shows.** `window.find` looks inside a closed shadow root in Chromium, though not in
+  WebKit. It hands over no text, but it says whether a guess is there, so a page set on it could spell out an answer or a
+  saved comment letter by letter while that box is open. It finds nothing in a closed box.
+- Otherwise the page finds nothing: not the saved comments, not a closed draft, not the answers. The tool draws in a
+  closed shadow root and keeps its words in the extension's own storage, never the site's. That storage is on this Mac,
+  in the browser's profile, until the comment is sent or discarded.
+- The tool's text cannot be selected, because a page can read a selection. An answer has a **Copy** button instead, which
+  says so where a page allows no copying.
+- For each page something was sent from, a marker with that page's address is kept, so that its answers can be read
+  later. It ends 30 days after the last Send from there, and the answers then show again after the next Send. Words not
+  yet sent never expire.
+- What any page can notice: that something was added to it, and which words are highlighted.
+- Never in a private window, even when the extension is allowed there.
+
+**The block list**
+
+- A local file, not in this repo, names the sites where the tool never starts and from which nothing is ever sent or
+  read: `~/Library/Application Support/browser-tab-helper/comment-block.json`, such as `["example.com"]`. A name covers
+  its subdomains too. An IPv6 address goes in its brackets, and an IPv4 address also covers its form inside IPv6.
+- It is read at every press and at every send, so a change counts at once.
+- The extension checks it before it puts anything in the page, and the host checks it again before it sends or reads.
+- **Until the file exists the tool is off everywhere**, and a press opens the list page with how to set it up. The same
+  goes for a file that cannot be read, has an entry that is not a site's name, or is empty: when in doubt, off.
+- On a blocked site a press puts nothing in the page. The icon shows it for a moment, and why is in its tooltip.
+
+**A page with a password field**
+
+- The tool never starts on a page that has a password field, and nothing is sent or read from one. The block list needs
+  your upkeep; this does not.
+- A password field is what R7 calls a masked field: `type=password`, `autocomplete` containing `password`, or a field masked
+  with `-webkit-text-security`. One is enough, in the page, in an open shadow root, or in any frame the extension may look
+  into, another site's included. It asks for no new permission.
+- **A hidden one counts too.** A login form that is closed now can open without anything else changing, and a page can hide
+  one in more ways than a check can know. The price: a site that keeps a closed login form in every page gets no tool.
+- It is checked at the press, before anything is put in the page, and again just before each send and each reading of the
+  answers, since a login form can come later. Between those, a tool that is open stays.
+- At a press, the icon shows it for a moment, and why is in its tooltip, as on a blocked site.
+- With the tool open, that send or reading does not go out, and the tool closes. A notice in the corner says why for some
+  seconds, and so does the icon. Words not sent are kept, and are there when the tool next opens on that page. When they
+  cannot be kept, the tool stays open and sends nothing.
+- When the page cannot be checked in 3 seconds, nothing starts and nothing is sent. The tool stays, and says to try again.
+- The check runs in the extension's own script world, so the page's scripts cannot change its answer. They can still draw a
+  field that is none of the three.
+- **Not covered:** a closed shadow root; a frame the browser keeps extensions out of, such as a `data:` address or another
+  extension's; a password field shown as plain text without `autocomplete`; a login that asks for the name first and the
+  password on the next page; a one-time code or card number. The host cannot check any of this, unlike the block list.
+
+**Edge cases**
+
+- Only `http:` and `https:` pages. The browser's own pages, the add-on store, PDFs and `file:` pages say it cannot work
+  there. Text drawn on a canvas (Google Docs) or inside a frame cannot be selected for a comment; Chat still works.
+- One thread per page address, the query left out. On a site that is not on the list above and names its pages in the
+  query, all those pages share one thread, and the agent is not told which one it was. Adding the site to the list fixes
+  that. On it now: YouTube (`v`) and Hacker News (`id`).
+- A page that changes in place (a video site's next video): the comments, the chat and the address follow it. A note box
+  already open stays with the page it was opened on.
+- A page's own open dialog may keep the focus or cover the tool. Close it first.
+- Vimium-style extensions cannot see the text field in a closed root (R2 uses an open one for that reason) and may take
+  letters. Turn on their insert mode, or exclude the site.
+- When the extension reloads (R9) with the tool open, that tool is cut off: it says so on Send, and to reload the page.
+  The words typed until then are kept.
+- With the host missing the tool does not start, and says how to install it. If it stops later, Send says so and keeps
+  the comment.
+- A conversation too long for one answer shows its newest part.
+
+**Accepted when**
+
+- Unit tests cover: the address rules, with a token in the query sent neither when sending nor when reading; the block
+  list missing, broken, empty, exact, subdomain and look-alike (`notexample.com`); both checks, each with the other left
+  out; the host's requests against a stand-in server, redirects refused, a credential file others can read refused, and
+  no address, credential or message text in any error or log.
+- In a headless browser (Chromium when there is one, else WebKit with a stand-in for the browser's own calls), on a page
+  with a strict content policy and its own single-key shortcuts:
+  - a press shows the tool and a second one leaves nothing behind, three times in a row,
+  - no request leaves before Send, and then exactly one,
+  - in Edge itself, which Chromium cannot stand in for: no typed word is in anything Edge sends, its own services included,
+  - a click in the note box puts the cursor there, text inserted as dictation does lands in it, Escape closes it, and
+    the page hears none of those keys,
+  - words typed and not sent are there after a second press, and after a reload,
+  - a script in the page finds neither a saved note nor an answer in the document, the site's storage, `window` or a
+    selection (what is in the box with the cursor, and what `window.find` confirms, are the exceptions named under
+    Privacy),
+  - nothing is put into a blocked site, a private window, a page with its own tool, or a page with a password field: plain,
+    hidden, in an open shadow root, in a frame of the same site and of another,
+  - a password field that comes while the tool is open: Send sends nothing, the tool goes and says why, and the words are
+    there once the field is gone.
+- A marker older than 30 days goes, and a newer one and every unsent word stay.
+- By hand in Edge: dictation into the note box and the chat box, Escape after dictation, and one real comment and answer.
+
+**Open:** a frame served by the extension, with the text boxes and the answers in it, would keep the page from hearing
+what is typed, from adding words and from searching the answers. Worth doing if the block list proves too little.
+
+**Not here:** commenting from a phone, other people's comments, and the `comments` requests of R7, which still work only
+on a page's own tool. Sites that load the comment tool themselves keep doing so.

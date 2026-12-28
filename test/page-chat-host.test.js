@@ -1,0 +1,156 @@
+// R11: the host's half for real: a spawned host, native-messaging frames, a stand-in server and stand-in files.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ANY_RUNTIME, encodeFrame, frameReader } from '../tools/host.js';
+
+const HOST = fileURLToPath(new URL('../tools/host.js', import.meta.url));
+const SECRET = 'stand-in.secret-1';
+
+async function start(t, { blocked = ['work.example'], answer } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'bth-'));
+  const got = [];
+  const server = http.createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => { body += chunk; });
+    request.on('end', () => {
+      got.push({ method: request.method, url: request.url, auth: request.headers.authorization, body: body && JSON.parse(body) });
+      const { status = 200, value } = answer?.(request) ?? { value: { ok: true, thread: 'private-key', messages: [], receipts: {} } };
+      response.writeHead(status);
+      response.end(JSON.stringify(value));
+    });
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const list = join(dir, 'block.json');
+  const config = join(dir, 'config.json');
+  if (blocked) writeFileSync(list, JSON.stringify(blocked));
+  writeFileSync(config, JSON.stringify({ url: `http://127.0.0.1:${server.address().port}`, token: SECRET }), { mode: 0o600 });
+  // A proxy that is not there: a host that used it would fail every test here. Node reads this only as it starts.
+  const proxy = Object.fromEntries(['http_proxy', 'HTTP_PROXY', 'https_proxy', 'HTTPS_PROXY'].map((name) => [name, 'http://127.0.0.1:1']));
+  const env = { ...process.env, ...proxy, NODE_USE_ENV_PROXY: '1', NO_PROXY: '', no_proxy: '', [ANY_RUNTIME]: '1', HOME: dir, BROWSER_TAB_HELPER_SOCK: join(dir, 'c', 'h.sock'), BROWSER_TAB_HELPER_COMMENT_BLOCK: list, BROWSER_TAB_HELPER_CHAT_CONFIG: config };
+  delete env.LARRY_COCKPIT_URL;
+  delete env.LARRY_COCKPIT_TOKEN;
+  const child = spawn(process.execPath, [HOST, 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+  let log = '';
+  const waiting = new Map();
+  const others = [];
+  child.stdout.on('data', frameReader((message) => (message.answer === undefined ? others.push(message) : waiting.get(message.answer)?.(message))));
+  await new Promise((done) => child.stderr.on('data', (chunk) => { log += chunk; if (log.includes('listening')) done(); }));
+  t.after(async () => {
+    const exited = new Promise((done) => child.on('exit', done));
+    child.kill();
+    await exited;
+    server.closeAllConnections();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  let next = 1;
+  return {
+    got, list, others, env, child, log: () => log,
+    ask: (ask, what = {}) => new Promise((done) => {
+      const askId = next++;
+      waiting.set(askId, ({ answer: _, ...rest }) => done(rest));
+      child.stdin.write(encodeFrame({ ask, askId, ...what }));
+    }),
+  };
+}
+
+const NOTE = { page_url: 'https://user:tok3n@a.test/story?session=tok3n#tok3n', title: 'A story', text: '"words" — note', id: 'blog-1234abcd' };
+
+test('a comment goes with its fields and no more, and the answer without the thread\'s own key', async (t) => {
+  const host = await start(t, { answer: () => ({ value: { ok: true, thread: 'private-key', messages: [{ id: 'blog-1234abcd', who: 'reader', ts: 'T', text: 'x', receipt: 'received', secret: 'private-key' }], title: 'private-key' } }) });
+  const out = await host.ask('page-chat-send', { ...NOTE, extra: 'tok3n' });
+  assert.deepEqual(out, { ok: true, messages: [{ id: 'blog-1234abcd', who: 'reader', ts: 'T', text: 'x', receipt: 'received' }], receipts: {} });
+  assert.deepEqual(host.got, [{
+    method: 'POST', url: '/page-chat', auth: `Bearer ${SECRET}`,
+    body: { page_url: 'https://a.test/story', title: 'A story', text: '"words" — note', id: 'blog-1234abcd' },
+  }]);
+  assert.doesNotMatch(host.log(), /story|words|a\.test|127\.0\.0\.1|secret/);
+});
+
+test('a read names the page and no token, and a video by its id', async (t) => {
+  const host = await start(t);
+  await host.ask('page-chat-read', { page: NOTE.page_url, after: 'm1' });
+  await host.ask('page-chat-read', { page: 'https://www.youtube.com/watch?v=abc&si=tok3n' });
+  assert.deepEqual(host.got.map(({ url }) => [...new URL(url, 'http://x').searchParams]), [
+    [['page', 'https://a.test/story'], ['after', 'm1']],
+    [['page', 'https://www.youtube.com/watch?v=abc'], ['keep_query', 'v']],
+  ]);
+});
+
+test('the host checks the block list itself, each time, for sending and for reading', async (t) => {
+  const host = await start(t);
+  const both = async (page) => [await host.ask('page-chat-send', { ...NOTE, page_url: page }), await host.ask('page-chat-read', { page })];
+  for (const page of ['https://work.example/x', 'https://a.work.example/', 'https://work.example./', 'file:///etc/hosts', undefined]) {
+    for (const out of await both(page)) assert.equal(out.ok, false, page);
+  }
+  assert.match((await both('https://a.work.example/'))[0].error, /block list/);
+  for (const change of [() => writeFileSync(host.list, '[]'), () => writeFileSync(host.list, '["https://x"]'), () => writeFileSync(host.list, 'tok3n'), () => unlinkSync(host.list)]) {
+    change();
+    for (const out of await both('https://a.test/')) assert.match(out.error, /set up/);
+  }
+  assert.equal(host.got.length, 0, 'nothing reached the server');
+  writeFileSync(host.list, '["work.example"]');
+  assert.equal((await both('https://a.test/'))[0].ok, true, 'a change counts at once');
+});
+
+test('the extension can ask for the list, or for what is wrong with it', async (t) => {
+  const host = await start(t);
+  assert.deepEqual(await host.ask('page-chat-sites'), { ok: true, sites: ['work.example'] });
+  unlinkSync(host.list);
+  const { ok, sites, error } = await host.ask('page-chat-sites');
+  assert.deepEqual([ok, sites], [false, undefined]);
+  assert.match(error, /no block list/);
+});
+
+test('a message that cannot be right never leaves', async (t) => {
+  const host = await start(t);
+  for (const bad of [{ text: '' }, { text: '  ' }, { text: 7 }, { text: 'x'.repeat(4001) }, { id: 'short' }, { id: 'a b c d e f g' }, { id: undefined }, { title: { a: 1 } }]) {
+    assert.equal((await host.ask('page-chat-send', { ...NOTE, ...bad })).ok, false, JSON.stringify(bad).slice(0, 40));
+  }
+  assert.equal((await host.ask('page-chat-read', { page: 'https://a.test/', after: { a: 1 } })).ok, false);
+  assert.match((await host.ask('page-chat-nonsense')).error, /unknown/);
+  assert.equal(host.got.length, 0);
+  assert.equal((await host.ask('page-chat-send', { ...NOTE, text: '🎉'.repeat(4000) })).ok, true, 'counted in characters, as the server does');
+});
+
+test('a very long conversation comes back with its newest part, under the browser\'s limit', async (t) => {
+  const messages = Array.from({ length: 200 }, (_, i) => ({ id: `m${i}`, who: 'larry', ts: 'T', text: `${i} ${'é'.repeat(6000)}` }));
+  const host = await start(t, { answer: () => ({ value: { ok: true, messages, receipts: {} } }) });
+  const out = await host.ask('page-chat-read', { page: 'https://a.test/' });
+  assert.ok(Buffer.byteLength(JSON.stringify(out)) < 1024 * 1024);
+  assert.equal(out.messages.at(-1).id, 'm199');
+  assert.ok(out.messages.length > 20 && out.messages.length < 200);
+});
+
+test('a server that is down is an answer, and the host goes on', async (t) => {
+  const host = await start(t, { answer: () => ({ status: 502, value: 'private words' }) });
+  assert.deepEqual(await host.ask('page-chat-read', { page: 'https://a.test/' }), { ok: false, error: 'the chat server said no (HTTP 502)' });
+  assert.equal((await host.ask('page-chat-sites')).ok, true);
+});
+
+test('a send that may have gone says so to the extension', async (t) => {
+  const host = await start(t, { answer: () => ({ status: 502, value: {} }) });
+  assert.deepEqual(await host.ask('page-chat-send', NOTE), { ok: false, error: 'the chat server said no (HTTP 502)', unknown: true });
+  assert.equal((await host.ask('page-chat-send', { ...NOTE, text: '' })).unknown, undefined);
+});
+
+test('a program on the socket can neither send nor read this way', async (t) => {
+  const host = await start(t);
+  for (const type of ['page-chat-send', 'page-chat-read', 'page-chat-sites']) {
+    const answer = await new Promise((done) => {
+      const client = net.createConnection(host.env.BROWSER_TAB_HELPER_SOCK, () => client.write(`${JSON.stringify({ type, ask: type, askId: 1, ...NOTE })}\n`));
+      let text = '';
+      client.on('data', (chunk) => { text += chunk; });
+      client.on('end', () => done(JSON.parse(text)));
+    });
+    assert.match(answer.error, /unknown request type/);
+  }
+  assert.deepEqual([host.got, host.others], [[], []]);
+});

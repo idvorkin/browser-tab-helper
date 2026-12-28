@@ -22,7 +22,7 @@ function walk(dir) {
 test('manifest V3 with the permissions the issue lists', () => {
   assert.equal(manifest.manifest_version, 3);
   assert.deepEqual([...manifest.permissions].sort(), [
-    'alarms', 'clipboardRead', 'debugger', 'nativeMessaging', 'scripting', 'sessions', 'storage', 'tabGroups', 'tabs',
+    'alarms', 'clipboardRead', 'contextMenus', 'debugger', 'nativeMessaging', 'scripting', 'sessions', 'storage', 'tabGroups', 'tabs',
   ]);
   assert.deepEqual(manifest.host_permissions, ['<all_urls>']);
   assert.equal(manifest.background.type, 'module');
@@ -47,7 +47,10 @@ test('every file the manifest names exists', () => {
 });
 
 test('the commands have the default keys, and each maps to a card action', () => {
-  const keys = Object.fromEntries(Object.entries(manifest.commands).map(([name, command]) => [COMMAND_ACTIONS[name], command.suggested_key.default]));
+  // The browser takes four default keys at most, so this one has none.
+  const { 'comment-page': commentPage, ...cards } = manifest.commands;
+  assert.deepEqual(Object.keys(commentPage), ['description']);
+  const keys = Object.fromEntries(Object.entries(cards).map(([name, command]) => [COMMAND_ACTIONS[name], command.suggested_key.default]));
   assert.deepEqual(keys, { jump: 'Alt+Shift+D', bring: 'Alt+Shift+B', 'close-other': 'Alt+Shift+X', keep: 'Alt+Shift+K' });
 });
 
@@ -101,7 +104,7 @@ test('the public docs link only to what a reader can open', () => {
   assert.ok(existsSync(join(ROOT, 'docs/requirements.md')));
 });
 
-test('the requirements cover R1 to R9', () => {
+test('the requirements cover R1 to R11', () => {
   const text = readFileSync(join(ROOT, 'docs/requirements.md'), 'utf8');
-  for (let n = 1; n <= 9; n++) assert.match(text, new RegExp(`^## R${n}\\b`, 'm'));
+  for (let n = 1; n <= 11; n++) assert.match(text, new RegExp(`^## R${n}\\b`, 'm'));
 });
