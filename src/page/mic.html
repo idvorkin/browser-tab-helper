@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Microphone for Talk</title>
+  <style>
+    :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+    body { max-width: 34rem; margin: 15vh auto 0; padding: 0 1.5rem; }
+    h1 { font-size: 1.5rem; }
+    button { font: inherit; padding: 0.5rem 1rem; }
+  </style>
+</head>
+<body>
+  <h1 id="title">Allow the microphone, once</h1>
+  <p id="text" role="status">Talk records what you say while you point at a page. Choose Allow in the browser's question.
+    It is asked for the extension, so no website gets your microphone.</p>
+  <button id="ask" type="button">Ask again</button>
+  <script type="module" src="./mic.js"></script>
+</body>
+</html>

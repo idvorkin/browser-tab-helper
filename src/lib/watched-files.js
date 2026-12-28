@@ -22,6 +22,7 @@ export const WATCHED_FILES = [
   'src/lib/normalize.js',
   'src/lib/page-chat.js',
   'src/lib/page-scripts.js',
+  'src/lib/page-talk.js',
   'src/lib/reload.js',
   'src/lib/sections.js',
   'src/lib/settings.js',
@@ -33,5 +34,9 @@ export const WATCHED_FILES = [
   'src/page/list.css',
   'src/page/list.html',
   'src/page/list.js',
+  'src/page/mic.html',
+  'src/page/mic.js',
+  'src/page/recorder.html',
+  'src/page/recorder.js',
   'src/vendor/annotate.js',
 ];

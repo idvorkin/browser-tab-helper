@@ -22,7 +22,7 @@ function walk(dir) {
 test('manifest V3 with the permissions the issue lists', () => {
   assert.equal(manifest.manifest_version, 3);
   assert.deepEqual([...manifest.permissions].sort(), [
-    'alarms', 'clipboardRead', 'contextMenus', 'debugger', 'nativeMessaging', 'scripting', 'sessions', 'storage', 'tabGroups', 'tabs',
+    'alarms', 'clipboardRead', 'contextMenus', 'debugger', 'nativeMessaging', 'offscreen', 'scripting', 'sessions', 'storage', 'tabGroups', 'tabs',
   ]);
   assert.deepEqual(manifest.host_permissions, ['<all_urls>']);
   assert.equal(manifest.background.type, 'module');

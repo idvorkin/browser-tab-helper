@@ -6,7 +6,7 @@ banner, the content scripts and the list page touch `chrome.*`.
 
 Permissions: `tabs`, `tabGroups`, `storage`, `sessions` (undo), `alarms` (self-reload, bridge polling), `scripting`
 (reading a selection on request, drawing the card), `clipboardRead` (Open section), `nativeMessaging` (R7), `debugger` (R8
-clicks and typing only), `contextMenus` (R11), and `<all_urls>` host access.
+clicks and typing only), `contextMenus` and `offscreen` (R11), and `<all_urls>` host access.
 
 ## R1. Same page: the normalizer
 
@@ -214,9 +214,15 @@ own thread. The answers show beside the page.
 - **Chat** in the corner opens the page's conversation: answers, and a box to write without a quote. There Enter is
   Send. Line breaks never send, unlike on the blog: dictation often pastes its text, and pasted text must not send
   itself.
+- **Talk** in the corner records what you say while you point at things in the page. **Stop** keeps the recording and sends
+  nothing, and a recording stops by itself after 5 minutes. **Send** sends it, and the words are written down on the
+  server, each beside what you pointed at. They do not show while you speak, unlike on the blog.
+  - The microphone is the extension's. The first press opens a tab that asks for it, once. No site is ever asked or
+    given one.
 - Escape closes the box in front and keeps its words. It does not also reach the page.
 - It is the same tool the blog uses (`annotate.js`), packed with the extension. There is no second one. The packed copy
   names the commit it came from. Its comments and its default server address are taken out, and nothing else is changed.
+  One command takes the newest from the blog's main branch, and a test fails while the copy is behind it.
 - A page that brings its own (`window.blogAnnotate`) keeps its own. The press puts nothing there and says so.
 
 **Words are never lost**
@@ -237,7 +243,14 @@ own thread. The answers show beside the page.
   text prediction, and a browser may do the same for spelling. The tool's boxes say no to both, so they have no
   predictions and no red lines under words.
 - A message holds the quote, the note with its kind if one was picked (fix, cut, question…), the page's title and its
-  address, and an id of its own so a retry is recognised. Nothing else.
+  address, and an id of its own so a retry is recognised. Its last line says where the quote is: the path to its element
+  in tag names and counts, which match it is when the words are there more than once, and up to 30 characters of the page
+  on each side. Never an id, a class or another attribute, which can be private. Nothing else.
+- A recording holds the sound, the page's title and address, and the trace: for each thing the pointer was over, its tag,
+  the heading above it and the first 160 characters of its text. So text you only passed over goes too. No id and no
+  file name does.
+- The microphone is on only between Talk and Stop. It goes off when the tool, the tab or the page goes, and nothing of
+  that recording is sent.
 - The address goes without its `#` part, a user name or password, and its whole query. The only exception is a short
   list of sites whose query says which page it is, such as a video's id, and there only the listed names stay. Anything
   not on the list is dropped, so nobody has to guess what looks like a login. A secret in the path or the title cannot
@@ -275,7 +288,7 @@ own thread. The answers show beside the page.
 
 **A page with a password field**
 
-- The tool never starts on a page that has a password field, and nothing is sent or read from one. The block list needs
+- The tool never starts on a page that has a password field, and nothing is recorded, sent or read from one. The block list needs
   your upkeep; this does not.
 - A password field is what R7 calls a masked field: `type=password`, `autocomplete` containing `password`, or a field masked
   with `-webkit-text-security`. One is enough, in the page, in an open shadow root, or in any frame the extension may look
@@ -309,6 +322,8 @@ own thread. The answers show beside the page.
   of the tool has the focus, the tool's host element says it is editable: letters all arrive, and Vimium does nothing. With
   the focus anywhere else its keys work as ever, with the tool open too. Vimium keeps Escape and only takes the focus away.
   The tool sees that and closes the box, as Escape does.
+- A recording not sent is kept only until the page goes, and the browser asks before that. If the recorder ends by itself,
+  what was said until then is kept, and the tool says so.
 - When the extension reloads (R9) with the tool open, that tool is cut off: at the next word or Send it says so in the
   corner, and to reload the page.
   The words typed until then are kept.
@@ -335,10 +350,12 @@ own thread. The answers show beside the page.
     Privacy),
   - nothing is put into a blocked site, a private window, a page with its own tool, or a page with a password field: plain,
     hidden, in an open shadow root, in a frame of the same site and of another,
+  - Talk with a pretend microphone: the first press opens the tab that asks, Stop sends nothing, Send sends one recording
+    with no query and no element's id, and the site itself has been granted no microphone,
   - a password field that comes while the tool is open: Send sends nothing, the tool goes and says why, and the words are
     there once the field is gone.
 - A marker older than 30 days goes, and a newer one and every unsent word stay.
-- By hand in Edge: dictation into the note box and the chat box, Escape after dictation, and one real comment and answer.
+- By hand in Edge: Talk with the real microphone, dictation into the note box and the chat box, Escape after dictation, and one real comment and answer.
 
 **Open:** a frame served by the extension, with the text boxes and the answers in it, would keep the page from hearing
 what is typed, from adding words and from searching the answers. Worth doing if the block list proves too little.

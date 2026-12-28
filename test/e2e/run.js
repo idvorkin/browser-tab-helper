@@ -78,7 +78,7 @@ async function until(what, fn, timeoutMs = 8000) {
 export class Browser {
   static async launch({ extensionDir, userDataDir, env }) {
     const child = spawn(findChromium(), [
-      '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`,
+      '--headless=new', '--use-fake-device-for-media-stream', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`,
       `--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`,
       '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check',
       '--disable-sync', '--disable-background-networking', '--disable-component-update', '--window-size=1200,800',
@@ -109,6 +109,7 @@ export class Browser {
       if (message.id) {
         const waiter = this.pending.get(message.id);
         this.pending.delete(message.id);
+        if (!waiter) return; // It was given up on, and answered after that.
         if (message.error) waiter.fail(new Error(`${waiter.method}: ${message.error.message}`));
         else waiter.done(message.result);
       } else if (message.method === 'Target.targetCreated' || message.method === 'Target.targetInfoChanged') {
@@ -1308,6 +1309,65 @@ async function main() {
 
       await choose();
       await until('the tool goes', async () => !(await host()));
+    } finally {
+      chat.closeAllConnections();
+      chat.close();
+    }
+  });
+
+  await check('R11 Talk records with the extension\'s own microphone, keeps it at Stop, and sends it once at Send', async () => {
+    const chats = [];
+    const chat = http.createServer((req, res) => {
+      let posted = '';
+      req.on('data', (chunk) => { posted += chunk; });
+      req.on('end', () => {
+        chats.push({ method: req.method, url: req.url, body: posted && JSON.parse(posted) });
+        res.end(JSON.stringify({ ok: true, messages: [], receipts: {} }));
+      });
+    });
+    await new Promise((done) => chat.listen(0, '127.0.0.1', done));
+    try {
+      writeFileSync(chatConfig, JSON.stringify({ url: `http://127.0.0.1:${chat.address().port}`, token: 'stand-in' }), { mode: 0o600 });
+      writeFileSync(commentBlock, JSON.stringify(['work.example']));
+      const tab = await open('/csp-comment?talk=tok3n');
+      const session = await browser.page(`${base}/csp-comment?talk=tok3n`);
+      await until('the page', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
+      await inWorker(`chrome.contextMenus.onClicked.dispatch({ menuItemId: 'comment-page' }, await chrome.tabs.get(${tab}))`);
+      const inTool = (css, get) => inWorker(`return (await chrome.scripting.executeScript({ target: { tabId: ${tab} }, args: [${JSON.stringify(css)}, ${JSON.stringify(get)}], func: (css, get) => {
+        const node = window.annotateRoot?.querySelector(css);
+        if (!node?.getClientRects().length) return null;
+        if (get === 'press') node.click();
+        return get === 'press' ? true : get === 'width' ? node.getBoundingClientRect().width : node.textContent;
+      } }))[0].result`);
+      const press = (css) => until(css, () => inTool(css, 'press'));
+      const micTabs = () => inWorker("return (await chrome.tabs.query({ url: chrome.runtime.getURL('src/page/mic.html') })).map(({ id }) => id)");
+
+      await press('#blog-annot-talk');
+      const [asking] = await until('the tab that asks for the microphone', async () => { const ids = await micTabs(); return ids.length && ids; });
+      await browser.send('Browser.grantPermissions', { origin: await inWorker("return chrome.runtime.getURL('').slice(0, -1)"), permissions: ['audioCapture'] });
+      await inWorker(`await chrome.tabs.remove(${asking})`);
+      await browser.send('Page.bringToFront', {}, session);
+      ok(/Allow the microphone/.test(await until('the tool says so', () => inTool('[role=alert]', 'text'))));
+      await until('Talk again', async () => (await inTool('#blog-annot-talk', 'text')) === 'Talk');
+
+      await press('#blog-annot-talk');
+      await until('sound on the bar', async () => (await inTool('.bat-level i', 'width')) > 1);
+      const { x, y } = await browser.evalIn(session, "(() => { const box = document.getElementById('text').getBoundingClientRect(); return { x: box.x + 20, y: box.y + 8 }; })()");
+      for (const dx of [0, 5]) await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + dx, y }, session);
+      await sleep(1300);
+      await press('.bat-stop');
+      ok(/Recorded, not sent/.test(await until('it is kept', async () => { const said = await inTool('.bat-said', 'text'); return /not sent/.test(said) && said; })));
+      equal(chats, [], 'nothing before Send');
+      equal(await browser.evalIn(session, "navigator.permissions.query({ name: 'microphone' }).then(({ state }) => state)"), 'prompt', 'the site has been given no microphone');
+
+      await press('.bat-send');
+      await until('the recording', () => chats.some(({ url }) => url === '/point-review'));
+      await until('the box goes', async () => !(await inTool('#blog-annot-talkbox', 'text')));
+      const [{ body }, ...more] = chats.filter(({ url }) => url === '/point-review');
+      equal(more, [], 'sent once');
+      equal([body.page_url, body.mime.startsWith('audio/webm'), body.audio.startsWith('GkXf'), body.duration_ms > 1000], [`${base}/csp-comment`, true, true, true]);
+      equal([body.targets.length > 0, body.targets.every((target) => !('id' in target)), body.trace.length > 0], [true, true, true], JSON.stringify(body.targets));
+      ok(!JSON.stringify(chats).includes('tok3n'), 'no token');
     } finally {
       chat.closeAllConnections();
       chat.close();

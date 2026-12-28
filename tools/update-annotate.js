@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// R11. Packs the blog's comment tool with the extension: node tools/update-annotate.js <blog checkout> [commit]
+// R11. Packs the blog's comment tool with the extension: npm run update-annotate
 //
-// Takes the file as committed, takes out its comments and its default server address, and writes src/vendor/annotate.js
+// Takes the file from the blog's main branch on GitHub, or with `<blog checkout> [commit]` from there, takes out its comments and its default server address, and writes src/vendor/annotate.js
 // with the commit in its first line.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { isEntryPoint } from './entry.js';
 
 export const SOURCE_PATH = 'assets/js/annotate.js';
+export const BLOG = 'idvorkin/idvorkin.github.io';
 const PACKED = fileURLToPath(new URL('../src/vendor/annotate.js', import.meta.url));
 const DEFAULT_ADDRESS = /^( *var DEFAULT_COCKPIT =\s*)"[^"]*";$/gm;
 
@@ -59,22 +60,35 @@ export function pack(source, commit) {
   return `// Packed by tools/update-annotate.js from the blog's ${SOURCE_PATH} at ${commit}. Do not edit.\n${code.replace(DEFAULT_ADDRESS, '$1"";')}`;
 }
 
-function main([checkout, at = 'HEAD']) {
-  if (!checkout) throw new Error('usage: node tools/update-annotate.js <blog checkout> [commit]');
-  const git = (...args) => {
-    const { status, stdout, stderr } = spawnSync('git', ['-C', checkout, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 });
-    if (status !== 0) throw new Error(stderr.trim() || 'git failed');
-    return stdout;
-  };
-  const commit = git('rev-parse', '--verify', `${at}^{commit}`).trim();
+function git(...args) {
+  const { status, stdout, stderr } = spawnSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 15_000 });
+  if (status !== 0) throw new Error(stderr?.trim() || 'git failed');
+  return stdout;
+}
+
+/** { commit, source } of the blog's main branch on GitHub. By the commit, since the address of a branch is cached. */
+export async function newest() {
+  const commit = git('ls-remote', `https://github.com/${BLOG}.git`, 'refs/heads/main').split('\t')[0];
+  const answer = await fetch(`https://raw.githubusercontent.com/${BLOG}/${commit}/${SOURCE_PATH}`, { signal: AbortSignal.timeout(15_000) });
+  if (!answer.ok) throw new Error(`GitHub answered ${answer.status} for the blog's ${SOURCE_PATH}`);
+  return { commit, source: await answer.text() };
+}
+
+async function main([checkout, at = 'HEAD']) {
+  let from;
+  if (checkout) {
+    const commit = git('-C', checkout, 'rev-parse', '--verify', `${at}^{commit}`).trim();
+    from = { commit, source: git('-C', checkout, 'show', `${commit}:${SOURCE_PATH}`) };
+  } else from = await newest();
+  const { commit, source } = from;
   mkdirSync(dirname(PACKED), { recursive: true });
-  writeFileSync(PACKED, pack(git('show', `${commit}:${SOURCE_PATH}`), commit));
+  writeFileSync(PACKED, pack(source, commit));
   console.log(`Packed ${commit}`);
 }
 
 if (isEntryPoint(import.meta.url)) {
   try {
-    main(process.argv.slice(2));
+    await main(process.argv.slice(2));
   } catch (error) {
     console.error(error.message);
     process.exit(1);

@@ -276,20 +276,21 @@ function connectHost() {
 
 const HOST_SILENT = 'the native host did not answer';
 const HOST_ASK_MS = 19_000; // Inside the 20 s the comment tool waits.
+const TALK_ASK_MS = 87_000; // Inside the 90 s it waits for a recording.
 const NOTE_MS = 6000;
 const PASSWORD_CHECK_MS = 3000;
 const hostAsks = new Map();
 let lastAsk = 0;
 
 /** Asks the host something. Its answer, or { ok: false, error }, with `sent` when it had left for the host. */
-async function askHost(ask, what = {}) {
+async function askHost(ask, what = {}, limitMs = HOST_ASK_MS) {
   try {
     connectHost();
     if (!hostPort) return { ok: false, error: 'the native host is not running' };
     lastAsk += 1;
     const askId = lastAsk;
     const answer = new Promise((done) => {
-      const timer = setTimeout(() => finish({ ok: false, error: HOST_SILENT, sent: true }), HOST_ASK_MS);
+      const timer = setTimeout(() => finish({ ok: false, error: HOST_SILENT, sent: true }), limitMs);
       const finish = (message) => {
         clearTimeout(timer);
         hostAsks.delete(askId);
@@ -456,6 +457,26 @@ async function closeForPassword(tabId, documentId) {
   }
 }
 
+let makingRecorder = null;
+async function makeRecorder() {
+  if (await chrome.offscreen.hasDocument()) return;
+  await chrome.offscreen.createDocument({ url: 'src/page/recorder.html', reasons: ['USER_MEDIA'], justification: 'Records what you say after you press Talk.' });
+}
+
+/** Lets this one document of a page use the microphone for one recording. The first time, a tab asks for it. */
+async function openRecorder(documentId) {
+  try {
+    makingRecorder ??= makeRecorder().finally(() => { makingRecorder = null; });
+    await makingRecorder;
+    const { granted } = await chrome.runtime.sendMessage({ type: 'recorder-allow', documentId });
+    if (granted) return { ok: true };
+  } catch {
+    return { ok: false, error: 'The recorder did not start. Press Talk again.' };
+  }
+  await chrome.tabs.create({ url: chrome.runtime.getURL('src/page/mic.html') });
+  return { ok: false, error: 'Allow the microphone in the tab that just opened, then press Talk again.' };
+}
+
 // A page can make the tool look for answers again and again, so the same question is asked once at a time.
 const reading = new Map();
 
@@ -471,8 +492,9 @@ async function pageComment(message, sender) {
     const password = await lookForPassword(sender.tab.id, sender.documentId);
     if (password === HAS_PASSWORD) setTimeout(() => closeForPassword(sender.tab.id, sender.documentId)); // Once the tool has its answer.
     if (password) return { ok: false, error: password };
-    const { sent, ...answer } = await askHost(ask, what);
-    if (sent && ask === 'page-chat-send') Object.assign(answer, { error: `${answer.error}, so it may have gone. Sending it again is safe`, unknown: true });
+    if (ask === 'talk-open') return openRecorder(sender.documentId);
+    const { sent, ...answer } = await askHost(ask, what, ask === 'page-talk-send' ? TALK_ASK_MS : undefined);
+    if (sent && ask !== 'page-chat-read') Object.assign(answer, { error: `${answer.error}, so it may have gone. Sending it again is safe`, unknown: true });
     return answer;
   };
   if (ask !== 'page-chat-read') return run();

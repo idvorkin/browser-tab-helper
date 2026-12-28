@@ -27,11 +27,13 @@ export function pageAddress(raw) {
   return { url: `${page.origin}${page.pathname}${query && `?${query}`}`, keepQuery };
 }
 
+export const cutTitle = (title) => [...title].slice(0, TITLE_MAX).join('');
+
 /** The POST for one message, or null. Picks its fields, so nothing else a caller holds can go along. */
 export function sendRequest({ page_url: raw, title, text, id }) {
   const page = pageAddress(raw);
   if (!page) return null;
-  const body = { page_url: page.url, title: [...title].slice(0, TITLE_MAX).join(''), text, id };
+  const body = { page_url: page.url, title: cutTitle(title), text, id };
   if (page.keepQuery.length) body.keep_query = page.keepQuery;
   return { path: '/page-chat', body };
 }

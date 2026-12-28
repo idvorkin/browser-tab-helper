@@ -23,6 +23,12 @@ const chrome = {
   runtime: {
     id: 'ours', lastError: null, getURL: (path) => `chrome-extension://ours/${path}`, getManifest: () => ({ version: '1', update_url: 'x' }),
     onMessage: event(), onStartup: event(), onInstalled: event(),
+    // Only the recorder's document listens.
+    sendMessage: async (message) => {
+      if (!world.recorder) throw new Error('Could not establish connection. Receiving end does not exist.');
+      world.recorder.push(message);
+      return { ok: true, granted: world.granted };
+    },
     connectNative: () => {
       if (!world.host) throw new Error('no host');
       const mine = { onMessage: event(), onDisconnect: event() };
@@ -48,6 +54,7 @@ const chrome = {
     query: async ({ url } = {}) => (url ? [] : [...world.tabs.values()]), get: async (id) => world.tabs.get(id),
     create: async (what) => { world.created.push(what.url); return { id: 99, windowId: 1 }; }, update: async () => {}, remove: async () => {},
   },
+  offscreen: { hasDocument: async () => Boolean(world.recorder), createDocument: async () => { if (world.recorder) throw new Error('Only a single offscreen document may be created.'); world.recorder = []; } },
   windows: { update: async () => {}, getAll: async () => [] },
   scripting: {
     executeScript: async (what) => {
@@ -417,4 +424,45 @@ test('a host that goes away ends the wait: a send may have gone, and is not trie
   assert.match(out.error, /native host/);
   assert.doesNotMatch(out.error, /may have gone/, 'nothing left this time');
   assert.equal(out.unknown, undefined);
+});
+
+// Source: the request that a page opened with the extension has the Talk of the blog.
+const RECORDING = { ask: 'talk-send', page_url: 'https://a.test/story', title: 'T', id: 'pt-1234abcd', mime: 'audio/webm', audio: 'd2VibQ==', duration_ms: 5, trace: [], targets: [] };
+
+test('Talk gets the recorder for that one document, and the first time a tab asks for the microphone', async () => {
+  Object.assign(world, { recorder: null, granted: false });
+  await start();
+  await press();
+  const asks = { ask: 'talk-open' };
+  assert.match((await send(asks)).error, /Allow the microphone in the tab/);
+  assert.deepEqual(world.created, ['chrome-extension://ours/src/page/mic.html']);
+  Object.assign(world, { recorder: null, granted: true }); // It has closed itself since.
+  assert.deepEqual(await Promise.all([send(asks), send(asks)]), [{ ok: true }, { ok: true }]);
+  assert.deepEqual(world.recorder.at(-1), { type: 'recorder-allow', documentId: 'doc1' });
+  assert.deepEqual([world.created.length, toServer()], [1, []], 'nothing goes out');
+});
+
+test('no recorder where the tool is not open, on a blocked site, or beside a password field', async () => {
+  Object.assign(world, { recorder: null, granted: true });
+  await start();
+  assert.equal((await send({ ask: 'talk-open' })).ok, false, 'not open');
+  await press();
+  world.host = () => ({ ok: true, sites: ['a.test'] });
+  assert.match((await send({ ask: 'talk-open' })).error, /block list/);
+  world.host = () => SITES;
+  world.page.frames = [true];
+  assert.match((await send({ ask: 'talk-open' })).error, /password/);
+  assert.equal(world.recorder, null);
+  await settle(); // The tool closes itself there.
+});
+
+test('a recording goes to the host for the sender\'s own page only, without an element\'s id', async () => {
+  await start();
+  await press();
+  assert.equal((await send({ ...RECORDING, page_url: 'https://other.test/' })).ok, false);
+  assert.deepEqual(toServer(), []);
+  assert.equal((await send({ ...RECORDING, page_url: 'https://a.test/story?session=tok3n', targets: [{ tag: 'p', quote: 'q', id: 'tok3n' }] })).ok, true);
+  const [{ ask, talk }] = toServer();
+  assert.deepEqual([ask, talk.page_url, talk.audio], ['page-talk-send', 'https://a.test/story', 'd2VibQ==']);
+  assert.doesNotMatch(JSON.stringify(talk), /tok3n/);
 });

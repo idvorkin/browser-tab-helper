@@ -130,6 +130,60 @@
     }
   };
 
+  /** Says it in the tool for a moment, unless something else is said there meanwhile. */
+  const tellBriefly = (text) => {
+    if (notice) return;
+    tell(text);
+    const said = notice;
+    setTimeout(() => { if (notice === said) tell(null); }, NOTICE_MS);
+  };
+
+  /**
+   * One recording, as annotate.js wants it: like a MediaRecorder. The microphone is the extension's, in a document of its
+   * own, so this site is never asked for it. What was said comes over second by second: if that document ends, all but
+   * the last second is here.
+   */
+  const openRecorder = async () => {
+    const out = await ask({ ask: 'talk-open' });
+    if (!out.ok) {
+      tellBriefly(out.error);
+      throw new Error(out.error);
+    }
+    const port = chrome.runtime.connect({ name: 'recorder' });
+    let level = null;
+    const recorder = {
+      state: 'inactive', mimeType: '', onstart: null, ondataavailable: null, onstop: null,
+      level: () => level,
+      start: () => { recorder.state = 'recording'; port.postMessage({ do: 'start' }); },
+      stop: () => { port.postMessage({ do: 'stop' }); },
+      close: () => port.disconnect(),
+    };
+    const stopped = () => {
+      if (recorder.state === 'inactive') return;
+      recorder.state = 'inactive';
+      recorder.onstop?.();
+    };
+    return new Promise((done, fail) => {
+      port.onMessage.addListener((message) => {
+        if (message.ready) {
+          recorder.mimeType = message.mime;
+          done(recorder);
+        }
+        if (message.error) fail(new Error(message.error));
+        if ('level' in message) level = message.level;
+        // The other document has a clock of its own; the time of day is the same in both.
+        if (message.started) recorder.onstart?.({ timeStamp: performance.now() - (Date.now() - message.started) });
+        if (message.chunk) recorder.ondataavailable?.({ data: new Blob([Uint8Array.from(atob(message.chunk), (c) => c.charCodeAt(0))]) });
+        if (message.stopped) stopped();
+      });
+      port.onDisconnect.addListener(() => {
+        fail(new Error('the recorder ended'));
+        if (recorder.state === 'recording') tellBriefly('The recording stopped by itself. What you said until then is kept: press Send.');
+        stopped();
+      });
+    });
+  };
+
   const isTextBox = (el) => el.localName === 'textarea' || el.localName === 'input';
 
   // Vimium and its like take letters unless what has the focus can be written in. Into a closed root they cannot see, so
@@ -201,6 +255,7 @@
       window.annotateTransport = {
         send: ({ page_url, title, text, id }) => ask({ ask: 'send', page_url, title, text, id }),
         read: ({ page, after }) => ask({ ask: 'read', page, after }),
+        talk: { open: openRecorder, send: (body) => ask({ ...body, ask: 'talk-send' }) },
         storage,
       };
       window.blogAnnotateSettings = { page: () => ({ permalink: permalink(names), title: document.title }) };
