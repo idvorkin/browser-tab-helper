@@ -182,6 +182,8 @@ export class Browser {
 
 /** What reached the stand-in for the service a page sends its comments to. */
 const sentComments = [];
+/** The answers to /arriving, which the check ends itself. */
+const arriving = [];
 
 function startPages() {
   let hungPages = 0;
@@ -213,6 +215,9 @@ function startPages() {
       frame: '<iframe src="/pw-plain"></iframe>', elsewhere: `<iframe src="${other}/pw-plain"></iframe>`,
       nested: `<iframe src="${other}/pw-frame"></iframe>`, written: '<iframe srcdoc="<input type=password>"></iframe>',
       sandbox: '<iframe sandbox src="/pw-plain"></iframe>',
+      // As a sign-in page that asks for the name first keeps it: in place, behind the box for the name.
+      behind: '<div style="position:relative;height:50px"><input type=password style="position:absolute;width:300px;height:40px"><input style="position:absolute;width:300px;height:40px"></div>',
+      stuck: `<iframe src="${other}/hang"></iframe>`,
       none: `<input type=search autocomplete=off><iframe src="${other}/front"></iframe>`,
     };
     if (pathname.startsWith('/pw-')) body = `<!doctype html><title>Page</title><p id=text>Some selectable text</p>${FIELDS[pathname.slice(4)]}`;
@@ -309,6 +314,11 @@ function startPages() {
         <script>window.addEventListener('message',(e)=>{window.fromFrame=e.data})</script>`;
     }
     res.writeHead(200, headers);
+    if (pathname === '/arriving') {
+      res.write(body + ' '.repeat(2048));
+      arriving.push(res);
+      return;
+    }
     res.end(body);
   });
   return new Promise((done) => server.listen(0, '127.0.0.1', () => done({ server, base: `http://127.0.0.1:${server.address().port}` })));
@@ -338,11 +348,12 @@ async function main() {
   const commentOrigins = join(root, 'comment-origins.json');
   const commentBlock = join(root, 'comment-block.json');
   const chatConfig = join(root, 'chat-config.json');
+  const clickLog = join(root, 'comment-clicks.jsonl');
   const expectedId = extensionIdForPath(CHECKOUT);
   installHost({ dir: join(userDataDir, 'NativeMessagingHosts'), extensionId: expectedId });
 
   const { server, base } = await startPages();
-  const browser = await Browser.launch({ extensionDir: CHECKOUT, userDataDir, env: { BROWSER_TAB_HELPER_SOCK: sock, BROWSER_TAB_HELPER_COMMENT_ORIGINS: commentOrigins, BROWSER_TAB_HELPER_COMMENT_BLOCK: commentBlock, BROWSER_TAB_HELPER_CHAT_CONFIG: chatConfig, LARRY_COCKPIT_URL: '', LARRY_COCKPIT_TOKEN: '' } });
+  const browser = await Browser.launch({ extensionDir: CHECKOUT, userDataDir, env: { BROWSER_TAB_HELPER_SOCK: sock, BROWSER_TAB_HELPER_COMMENT_ORIGINS: commentOrigins, BROWSER_TAB_HELPER_COMMENT_BLOCK: commentBlock, BROWSER_TAB_HELPER_COMMENT_LOG: clickLog, BROWSER_TAB_HELPER_CHAT_CONFIG: chatConfig, LARRY_COCKPIT_URL: '', LARRY_COCKPIT_TOKEN: '' } });
 
   let sw;
   const inWorker = (expression) => browser.evalIn(sw.session, `(async () => { ${expression} })()`);
@@ -1468,6 +1479,52 @@ async function main() {
       chat.closeAllConnections();
       chat.close();
     }
+  });
+
+  // Source: "when I click comment nothing popped up", and the ask for a log that shows why.
+  await check('R11 a press opens on a page still arriving, says why where it does not, and each is in the log without the address', async () => {
+    writeFileSync(commentBlock, JSON.stringify(['work.example']));
+    rmSync(clickLog, { force: true });
+    const visit = async (path) => {
+      const tab = await open(path);
+      const session = await browser.page(`${base}${path}`);
+      await browser.send('Page.bringToFront', {}, session);
+      await until('its words', () => browser.evalIn(session, "Boolean(document.getElementById('text'))"));
+      return {
+        has: (id) => browser.evalIn(session, `Boolean(document.getElementById('browser-tab-helper-${id}'))`),
+        answers: () => inWorker(`return Promise.race([
+          chrome.scripting.executeScript({ target: { tabId: ${tab}, allFrames: true }, injectImmediately: true, func: () => 1 }).then(() => true),
+          new Promise((done) => setTimeout(() => done(false), 1000)),
+        ])`),
+        title: () => inWorker(`return chrome.action.getTitle({ tabId: ${tab} })`),
+        choose: () => inWorker(`chrome.contextMenus.onClicked.dispatch({ menuItemId: 'comment-page' }, await chrome.tabs.get(${tab}))`),
+      };
+    };
+    const page = await visit('/arriving?session=tok3n');
+    await page.choose();
+    await until('the tool, with the page not all in', () => page.has('comments'));
+    arriving.pop().end('<input type=password>');
+    await until('the tool goes when the rest brings a password field', async () => !(await page.has('comments')));
+
+    for (const [kind, why] of [['behind', /hidden password field/], ['plain', /has a password field/], ['stuck', /could not be checked/]]) {
+      const refusing = await visit(`/pw-${kind}?session=tok3n`);
+      // The frame of the last one gets stuck some time after it loads, and a press before that rightly opens the tool.
+      if (kind === 'stuck') await until('the frame is stuck', async () => !(await refusing.answers()));
+      await refusing.choose();
+      await until(`${kind}: why`, async () => why.test(await refusing.title()));
+      ok(await until(`${kind}: the line`, () => refusing.has('line')), kind);
+      equal(await refusing.has('comments'), false, kind);
+    }
+    // Not in a hurry: the host may be slow to write, and the entries wait for it.
+    const lines = await until('the log', () => {
+      const all = readFileSync(clickLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+      const ends = all.filter(({ event }) => event === 'end');
+      if (ends.length !== 4) throw new Error(`not four ends: ${JSON.stringify(ends.map(({ click, result, reason }) => [click, result, reason]))}`);
+      return all;
+    }, 40_000);
+    equal(lines.filter(({ event }) => event === 'end').map(({ result, reason }) => reason ?? result), ['shown', 'hidden-password-field', 'password-field', 'password-unchecked']);
+    equal([...new Set(lines.map(({ site }) => site))], ['127.0.0.1']);
+    ok(!/tok3n|pw-|arriving/.test(readFileSync(clickLog, 'utf8')), 'no address in the log');
   });
 
   await check('R7 the contract: anything but front, place or comments is refused', async () => {

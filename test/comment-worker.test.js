@@ -1,101 +1,10 @@
 // R11: the worker's half, for real: background.js itself, on a stand-in for the browser's own calls and the host.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { SITES, chrome, dropPort, kinds, press, send, settle, start, toServer, world } from './support/worker.js';
 
 const SETUP = 'commentSetup';
-const event = () => {
-  const heard = [];
-  return { addListener: (fn) => heard.push(fn), fire: (...args) => heard.map((fn) => fn(...args)) };
-};
-const area = () => {
-  const held = {};
-  return {
-    held,
-    get: async (keys) => Object.fromEntries((typeof keys === 'string' ? [keys] : keys ?? Object.keys(held)).filter((key) => key in held).map((key) => [key, structuredClone(held[key])])),
-    set: async (values) => { Object.assign(held, structuredClone(values)); },
-    remove: async (key) => { for (const name of [key].flat()) delete held[name]; },
-  };
-};
-
-const world = { tabs: new Map(), scripts: [], created: [], badges: [], titles: [], menus: [], asked: [], host: null, page: {} };
-let port = null;
-const chrome = {
-  runtime: {
-    id: 'ours', lastError: null, getURL: (path) => `chrome-extension://ours/${path}`, getManifest: () => ({ version: '1', update_url: 'x' }),
-    onMessage: event(), onStartup: event(), onInstalled: event(),
-    // Only the recorder's document listens.
-    sendMessage: async (message) => {
-      if (!world.recorder) throw new Error('Could not establish connection. Receiving end does not exist.');
-      world.recorder.push(message);
-      return { ok: true, granted: world.granted };
-    },
-    connectNative: () => {
-      if (!world.host) throw new Error('no host');
-      const mine = { onMessage: event(), onDisconnect: event() };
-      mine.postMessage = (message) => {
-        if (message.ask === undefined) return;
-        world.asked.push(message);
-        Promise.resolve(world.host(message)).then((answer) => answer && mine.onMessage.fire({ ...answer, answer: message.askId }));
-      };
-      port = mine;
-      return mine;
-    },
-  },
-  storage: { local: area(), session: area(), onChanged: event() },
-  alarms: { get: async () => ({}), create: async () => {}, onAlarm: event() },
-  action: {
-    onClicked: event(), getTitle: async () => 'All tabs', setBadgeBackgroundColor: async () => {},
-    setBadgeText: async (what) => { world.badges.push(what); }, setTitle: async (what) => { world.titles.push(what); },
-  },
-  commands: { onCommand: event(), getAll: async () => [] },
-  contextMenus: { onClicked: event(), create: (item) => world.menus.push(item), removeAll: async () => { world.menus.length = 0; } },
-  tabs: {
-    onUpdated: event(), onCreated: event(), onRemoved: event(), onReplaced: event(),
-    query: async ({ url } = {}) => (url ? [] : [...world.tabs.values()]), get: async (id) => world.tabs.get(id),
-    create: async (what) => { world.created.push(what.url); return { id: 99, windowId: 1 }; }, update: async () => {}, remove: async () => {},
-  },
-  offscreen: { hasDocument: async () => Boolean(world.recorder), createDocument: async () => { if (world.recorder) throw new Error('Only a single offscreen document may be created.'); world.recorder = []; } },
-  windows: { update: async () => {}, getAll: async () => [] },
-  scripting: {
-    executeScript: async (what) => {
-      const here = world.page.documentOf?.(what.target.tabId) ?? world.page.documentId ?? 'doc1';
-      const [wanted] = what.target.documentIds ?? [];
-      if (wanted && wanted !== here) throw new Error('No document with id');
-      if (world.page.refuses) throw new Error('Cannot access contents of url https://private.example/tok3n');
-      const kind = what.files?.[0] ?? (what.world === 'MAIN' ? 'main-probe' : what.func.name);
-      world.scripts.push({ kind, target: what.target, args: what.args });
-      const result = { 'main-probe': world.page.own ?? false, whereAmI: world.page.href ?? world.tabs.get(what.target.tabId)?.url }[kind]
-        ?? (kind in (world.page.results ?? {}) ? world.page.results[kind] : kind === 'readSelection' ? false : { ok: true });
-      const frames = [{ frameId: 0, documentId: here, result }];
-      if (what.target.allFrames) frames.push(...(world.page.frames ?? []).map((inFrame, at) => ({ frameId: at + 5, documentId: `frame${at}`, result: inFrame })));
-      return what.target.allFrames && world.page.hangs ? new Promise(() => {}) : frames;
-    },
-  },
-};
-globalThis.chrome = chrome;
-world.host = () => null;
-await import('../background.js');
-const settle = () => new Promise((done) => setTimeout(done, 25));
-await settle();
-
-const SITES = { ok: true, sites: ['work.example'] };
-const start = async ({ url = 'https://a.test/story?session=tok3n', host = ({ ask }) => (ask === 'page-chat-sites' ? SITES : { ok: true, messages: [], receipts: {} }), page = {}, ...tab } = {}) => {
-  Object.assign(world, { tabs: new Map([[7, { id: 7, windowId: 1, active: true, title: 'T', url, incognito: false, ...tab }]]), host, page });
-  for (const list of ['scripts', 'created', 'badges', 'titles', 'asked']) world[list] = [];
-  for (const key of Object.keys(chrome.storage.session.held)) delete chrome.storage.session.held[key];
-  if (!port) { chrome.alarms.onAlarm.fire({ name: 'tick' }); await settle(); }
-};
-const press = async () => {
-  chrome.contextMenus.onClicked.fire({ menuItemId: 'comment-page' }, world.tabs.get(7));
-  await settle();
-};
-const kinds = () => world.scripts.map(({ kind }) => kind);
-const send = (message, sender = {}) => new Promise((done) => {
-  const from = { id: 'ours', url: 'https://a.test/other', frameId: 0, documentId: 'doc1', tab: world.tabs.get(7), ...sender };
-  chrome.runtime.onMessage.fire({ type: 'page-comment', ...message }, from, done);
-});
 const NOTE = { ask: 'send', page_url: 'https://a.test/story', title: 'T', text: 'words', id: 'blog-1234abcd' };
-const toServer = () => world.asked.filter(({ ask }) => ask !== 'page-chat-sites');
 
 test('the icon and the page have one right-click entry each, selected text its own, and a plain click is still the list', async () => {
   chrome.runtime.onInstalled.fire({});
@@ -399,7 +308,7 @@ test('a marker of a page sent from ends after 30 days, on every site, and unsent
   await start();
   chrome.alarms.onAlarm.fire({ name: 'comment-markers' });
   await settle();
-  assert.deepEqual(Object.keys(chrome.storage.local.held).filter((key) => key !== 'settings'), [
+  assert.deepEqual(Object.keys(chrome.storage.local.held).filter((key) => key.startsWith('comments|')), [
     'comments|https://a.test|blogAnnotateSentFrom:https://a.test/new', 'comments|https://a.test|blogAnnotateDraft:x',
     'comments|https://a.test|blogAnnotateUnsent:y', 'comments|https://a.test|blogAnnotateBuffer',
   ]);
@@ -411,9 +320,7 @@ test('a host that goes away ends the wait: a send may have gone, and is not trie
   world.host = ({ ask }) => (ask === 'page-chat-sites' ? SITES : null);
   const waiting = send(NOTE);
   await settle();
-  const gone = port;
-  port = null;
-  gone.onDisconnect.fire();
+  dropPort();
   const lost = await waiting;
   assert.match(lost.error, /may have gone.*safe/);
   assert.equal(lost.unknown, true);

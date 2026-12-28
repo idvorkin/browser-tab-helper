@@ -212,7 +212,20 @@ private window. A page set on it can read what you type into the tool while you 
 at the text the tool shows, so put every site that must not know on the block list.
 
 It also never starts on a page with a password field, hidden ones and those in frames included, and sends nothing from one.
+The line it shows there says when the field is one you cannot see.
 If a login form appears later, the next Send does not go out: the tool closes, says why, and keeps your words.
+
+**When a press opens nothing**, a line in the corner of the page says why, and so does the icon. After a second without the
+tool it says what it is waiting for, and no step waits longer than about 5 s. Where neither the page nor a pinned icon can show
+it, the list page does. Each press is also in a log on this Mac, `~/Library/Logs/browser-tab-helper/comment-clicks.jsonl`:
+
+```bash
+tail -n 4 ~/Library/Logs/browser-tab-helper/comment-clicks.jsonl
+```
+
+There is a line when a press starts and one when it ends, with the site's name, each step and its milliseconds, and how it ended.
+A start with no end is a press that hung. It never holds the rest of the address, the title, or any words. At about 1 MB it
+becomes `comment-clicks.jsonl.1`, and the one before that goes.
 
 The tool is the blog's own, packed in `src/vendor/annotate.js`. `npm run update-annotate` takes the newest one from the
 blog's main branch, and `npm test` fails when the copy is behind it. To try one that is not on main yet:

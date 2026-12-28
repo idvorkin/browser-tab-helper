@@ -19,6 +19,7 @@ import { isBlocked, parseBlockList } from '../src/lib/block-list.js';
 import { COMMENT_ACTIONS, noAnswer } from '../src/lib/comments.js';
 import { readRequest, sendProblem, sendRequest, trimAnswer } from '../src/lib/page-chat.js';
 import { pickTalk, talkProblem, talkRequest } from '../src/lib/page-talk.js';
+import { writeClicks } from './click-log.js';
 import { callCockpit, configPath, readCockpit } from './cockpit.js';
 import { isEntryPoint, requireMacOS } from './entry.js';
 
@@ -172,7 +173,12 @@ function blockList() {
 }
 
 /** Runs one request of the extension's. The worker has checked the page too; this does not rely on it. */
-async function answerExtension({ ask, page_url, page, title, text, id, after, talk }) {
+async function answerExtension({ ask, page_url, page, title, text, id, after, talk, entries }) {
+  // First, since a click that failed for want of a block list is one to log.
+  if (ask === 'comment-log') {
+    writeClicks(entries);
+    return { ok: true };
+  }
   const { sites, problem } = blockList();
   if (ask === 'page-chat-sites') return sites ? { ok: true, sites } : { ok: false, error: problem };
   if (!['page-chat-send', 'page-chat-read', 'page-talk-send'].includes(ask)) throw new Error('unknown request');
