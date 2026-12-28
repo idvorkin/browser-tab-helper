@@ -230,6 +230,9 @@ own thread. The answers show beside the page.
 
 - Nothing goes out before you press Send: no address, no check that anyone is there, and no reading of the page's
   thread. Reading starts once something was sent from that page.
+- That holds for the browser's own help too. Edge sends what is typed in any text box to Microsoft while you type, for its
+  text prediction, and a browser may do the same for spelling. The tool's boxes say no to both, so they have no
+  predictions and no red lines under words.
 - A message holds the quote, the note with its kind if one was picked (fix, cut, question…), the page's title and its
   address, and an id of its own so a retry is recognised. Nothing else.
 - The address goes without its `#` part, a user name or password, and its whole query. The only exception is a short
@@ -292,6 +295,7 @@ own thread. The answers show beside the page.
   with a strict content policy and its own single-key shortcuts:
   - a press shows the tool and a second one leaves nothing behind, three times in a row,
   - no request leaves before Send, and then exactly one,
+  - in Edge itself, which Chromium cannot stand in for: no typed word is in anything Edge sends, its own services included,
   - a click in the note box puts the cursor there, text inserted as dictation does lands in it, Escape closes it, and
     the page hears none of those keys,
   - words typed and not sent are there after a second press, and after a reload,

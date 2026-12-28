@@ -192,7 +192,8 @@ It is off everywhere until both of these are there:
 
    in `~/Library/Application Support/browser-tab-helper/comment-block.json`.
 
-Nothing leaves before you press Send. Then it is the quote, the note, the page's title and its address, without the `#`
+Nothing leaves before you press Send; the tool's boxes also turn off Edge's text prediction and spelling check, which
+would send your words to Microsoft as you type. Then it is the quote, the note, the page's title and its address, without the `#`
 part and without its query, except the names listed in `src/data/page-query.js` (a video's `v`). It never starts in a
 private window. A page set on it can read what you type into the tool while you type it, so put every site that must
 not know on the block list.

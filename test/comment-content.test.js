@@ -11,7 +11,7 @@ const settle = () => new Promise((done) => setTimeout(done, 10));
 function page({ href = 'https://a.test/story', held = {}, fails = false, stale = false, contentType = 'text/html' } = {}) {
   const url = new URL(href);
   const listeners = [];
-  const state = { held, fails, sent: [], reply: { ok: true, messages: [] }, attached: [], modes: [], closes: { ok: true }, inRoot: [], windowListeners: {} };
+  const state = { held, fails, sent: [], reply: { ok: true, messages: [] }, attached: [], modes: [], closes: { ok: true }, inRoot: [], windowListeners: {}, home: { attributes: {}, setAttribute(name, value) { this.attributes[name] = value; } } };
   state.said = () => state.inRoot.map(({ textContent }) => textContent)[0] ?? null;
   const timers = [];
   const changed = (changes) => listeners.forEach((fn) => fn(changes, 'local'));
@@ -26,7 +26,7 @@ function page({ href = 'https://a.test/story', held = {}, fails = false, stale =
       createElement: () => ({
         style: {},
         setAttribute() {},
-        attachShadow: ({ mode }) => { state.modes.push(mode); return { closed: true, append: (el) => { if (!state.inRoot.includes(el)) state.inRoot.push(el); } }; },
+        attachShadow: ({ mode }) => { state.modes.push(mode); return { closed: true, children: [state.home], append: (el) => { if (!state.inRoot.includes(el)) state.inRoot.push(el); } }; },
         remove() { for (const list of [state.attached, state.inRoot]) if (list.includes(this)) list.splice(list.indexOf(this), 1); },
       }),
       documentElement: { append: (el) => state.attached.push(el) },
@@ -74,6 +74,12 @@ test('the tool gets a closed root, an own way to send, and its host only once it
   await it.tool.close();
   assert.equal(it.state.attached.length, 0);
   assert.equal(it.listeners.length, 0);
+});
+
+test('the browser is told not to send what is typed in the tool to its own text services', async () => {
+  const it = page();
+  await it.open();
+  assert.deepEqual(it.state.home.attributes, { writingsuggestions: 'false', spellcheck: 'false' });
 });
 
 test('the address it gives is the one the worker and host would send', async () => {

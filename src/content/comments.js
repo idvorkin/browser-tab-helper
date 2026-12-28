@@ -172,6 +172,12 @@
         chrome.storage.onChanged.removeListener(onChanged);
         return { ok: false, error: 'The comment tool did not start on this page.' };
       }
+      // Edge sends what is typed in a text box to Microsoft, for its text prediction, and maybe for spelling. The tool's
+      // boxes inherit this from the element they are in; they do not inherit it from the host, across the root.
+      for (const el of root.children) {
+        el.setAttribute('writingsuggestions', 'false');
+        el.setAttribute('spellcheck', 'false');
+      }
       document.documentElement.append(host);
       return { ok: true };
     },
