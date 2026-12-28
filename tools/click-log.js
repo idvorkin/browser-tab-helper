@@ -13,9 +13,15 @@ export function clickLogPath(env = process.env, platform = process.platform) {
   return join(homedir(), 'Library', 'Logs', 'browser-tab-helper', 'comment-clicks.jsonl');
 }
 
-/** Adds the entries, cleaned. A full file becomes the one older file, `.1`, in place of the last one. */
+const written = new Set();
+const idOf = ({ at, click, event }) => `${at} ${click} ${event}`;
+
+/**
+ * Adds the entries, cleaned, each once: a worker that waited too long for the answer hands them over again. A full file becomes the one older file, `.1`, in place of the last one.
+ */
 export function writeClicks(entries, path = clickLogPath()) {
-  const lines = (Array.isArray(entries) ? entries : []).map(cleanClick).filter(Boolean).map((entry) => `${JSON.stringify(entry)}\n`).join('');
+  const fresh = (Array.isArray(entries) ? entries : []).map(cleanClick).filter((entry) => entry && !written.has(idOf(entry)));
+  const lines = fresh.map((entry) => `${JSON.stringify(entry)}\n`).join('');
   if (!lines) return;
   const dir = dirname(path);
   // The host's own umask, made for its socket, would leave a new folder that nobody can open.
@@ -26,6 +32,7 @@ export function writeClicks(entries, path = clickLogPath()) {
     if (size && size + Buffer.byteLength(lines) > CLICK_LOG_BYTES) renameSync(path, `${path}.1`);
     appendFileSync(path, lines, { mode: 0o600 });
     chmodSync(path, 0o600);
+    for (const entry of fresh) written.add(idOf(entry));
   } finally {
     process.umask(before);
   }

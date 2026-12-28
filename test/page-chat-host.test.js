@@ -200,7 +200,11 @@ test('the click log is this user\'s alone, holds only names and numbers, and wor
   assert.deepEqual(readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line)), [fine, { at, click: 8, event: 'start' }]);
   assert.deepEqual([statSync(file).mode & 0o777, statSync(join(file, '..')).mode & 0o777], [0o600, 0o700]);
 
+  const next = { ...fine, click: 9 };
+  await host.ask('comment-log', { entries: [fine, next] });
+  assert.deepEqual(readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line).click), [7, 8, 9], 'handed over again, written once');
+
   writeFileSync(file, 'x'.repeat(CLICK_LOG_BYTES));
-  await host.ask('comment-log', { entries: [fine] });
-  assert.deepEqual([JSON.parse(readFileSync(file, 'utf8')), statSync(`${file}.1`).size], [fine, CLICK_LOG_BYTES]);
+  await host.ask('comment-log', { entries: [{ ...fine, click: 10 }] });
+  assert.deepEqual([JSON.parse(readFileSync(file, 'utf8')).click, statSync(`${file}.1`).size], [10, CLICK_LOG_BYTES]);
 });

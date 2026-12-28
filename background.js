@@ -294,7 +294,10 @@ const SAY_MS = 1000;
 const hostAsks = new Map();
 let lastAsk = 0;
 
-/** Asks the host something. Its answer, or { ok: false, error }, with `sent` when it had left for the host. */
+/**
+ * Asks the host something. Its answer, or { ok: false, error }, with `sent` when it had left for the host, and `slow` when
+ * the host is still there and may answer yet.
+ */
 async function askHost(ask, what = {}, limitMs = HOST_ASK_MS) {
   try {
     connectHost();
@@ -302,7 +305,7 @@ async function askHost(ask, what = {}, limitMs = HOST_ASK_MS) {
     lastAsk += 1;
     const askId = lastAsk;
     const answer = new Promise((done) => {
-      const timer = setTimeout(() => finish({ ok: false, error: HOST_SILENT, sent: true }), limitMs);
+      const timer = setTimeout(() => finish({ ok: false, error: HOST_SILENT, sent: true, slow: true }), limitMs);
       const finish = (message) => {
         clearTimeout(timer);
         hostAsks.delete(askId);
@@ -477,6 +480,8 @@ async function toggleComments(tab, onSelection, { step, frames: noteFrames }) {
 
   // Before anything of the tool touches the page.
   const sites = await step('sites', () => askHost('page-chat-sites', {}, SITES_STEP_MS), SITES_STEP_MS + 500);
+  // Only a busy computer: nothing to set up.
+  if (sites.slow) return { result: 'timed-out', reason: 'helper-silent', text: tooSlowLine('sites', SITES_STEP_MS) };
   if (!sites.ok) {
     await chrome.storage.session.set({ commentSetup: sites.error });
     await openList();
@@ -695,7 +700,7 @@ async function pageComment(message, sender) {
     if (hasField(password)) setTimeout(() => closeBecause(sender.tab.id, sender.documentId, password)); // Once the tool has its answer.
     if (password) return { ok: false, error: password };
     if (ask === 'talk-open') return openRecorder(sender.documentId);
-    const { sent, ...answer } = await askHost(ask, what, ask === 'page-talk-send' ? TALK_ASK_MS : undefined);
+    const { sent, slow, ...answer } = await askHost(ask, what, ask === 'page-talk-send' ? TALK_ASK_MS : undefined);
     if (sent && ask !== 'page-chat-read') Object.assign(answer, { error: `${answer.error}, so it may have gone. Sending it again is safe`, unknown: true });
     return answer;
   };

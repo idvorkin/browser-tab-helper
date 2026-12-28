@@ -82,6 +82,15 @@ test('after a second it says what it waits for, a second press says so again, an
   assert.equal(world.badges.at(-1).text, null);
 });
 
+test('a helper that is only slow gets a line in the page, not the page on how to set it up', async (t) => {
+  const pass = clock(t);
+  await start({ host: ({ ask }) => (ask === 'page-chat-sites' ? null : { ok: true }) });
+  await press();
+  await pass(6000);
+  assert.match(world.lines.at(-1), /gave up after 5 s of waiting for the helper/);
+  assert.deepEqual(world.created, []);
+});
+
 test('a page that shows no line has it on the icon, and without a pinned icon on the list page', async () => {
   for (const [pinned, created] of [[true, []], [false, ['chrome-extension://ours/src/page/list.html']]]) {
     await start({ page: { refuses: true } });

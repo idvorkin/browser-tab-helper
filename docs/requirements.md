@@ -296,13 +296,14 @@ own thread. The answers show beside the page.
 - The line is in a closed shadow root. It holds only the extension's own words and goes on any page, a blocked site
   too. The page can notice that something was added, not what it says.
 - After 1 second without the tool, a grey line says what it is waiting for. A second press meanwhile says it again.
-- Each step has a limit: 5 seconds for the helper and 3 for each step in the page. The line then names the step.
+- Each step has a limit: 5 seconds for the helper and 3 for each step in the page. The line then names the step. A helper that is
+  only slow gets this line too; one that is missing opens the list page with how to set it up.
 - A page still arriving gets the tool too. The press waits about a second at most for the rest of it.
 
 **The log of presses**
 
 - `~/Library/Logs/browser-tab-helper/comment-clicks.jsonl`, for this user only. The native host writes it. While the host is away the
-  extension keeps the entries, 500 at most, and hands them over later.
+  extension keeps the entries, 500 at most, and hands them over later. Handed over twice, an entry is still written once.
 - A line when a press starts, so that one that hangs leaves a trace, and one when it ends: the time, the press's number, the
   version, the site's name, page or selection, each step with its milliseconds, how many frames were asked for a password field,
   how it ended with a fixed reason, and the total.

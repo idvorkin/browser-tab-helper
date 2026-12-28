@@ -1515,10 +1515,13 @@ async function main() {
       ok(await until(`${kind}: the line`, () => refusing.has('line')), kind);
       equal(await refusing.has('comments'), false, kind);
     }
+    // Not in a hurry: the host may be slow to write, and the entries wait for it.
     const lines = await until('the log', () => {
       const all = readFileSync(clickLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
-      return all.filter(({ event }) => event === 'end').length === 4 && all;
-    });
+      const ends = all.filter(({ event }) => event === 'end');
+      if (ends.length !== 4) throw new Error(`not four ends: ${JSON.stringify(ends.map(({ click, result, reason }) => [click, result, reason]))}`);
+      return all;
+    }, 40_000);
     equal(lines.filter(({ event }) => event === 'end').map(({ result, reason }) => reason ?? result), ['shown', 'hidden-password-field', 'password-field', 'password-unchecked']);
     equal([...new Set(lines.map(({ site }) => site))], ['127.0.0.1']);
     ok(!/tok3n|pw-|arriving/.test(readFileSync(clickLog, 'utf8')), 'no address in the log');
