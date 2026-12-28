@@ -9,8 +9,10 @@
 //
 // R11. The extension asks too, for the comment tool: {ask, askId, ...} in, {answer: askId, ok, ...} out. Only the
 // extension can: the socket does not take these requests.
+//
+// The extension speaks first, with {hello: true}. Until then the host leaves the socket alone.
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -28,6 +30,8 @@ const ANSWER_TIMEOUT_MS = 2000;
 // The server writes down what was said before it answers. Just inside the 87 s the worker waits.
 const TALK_TIMEOUT_MS = 85_000;
 const MAX_REQUEST_BYTES = 64 * 1024;
+const SOCKET_CHECK_MS = 1000;
+const HELLO_TIMEOUT_MS = 30_000;
 
 const SELF = fileURLToPath(import.meta.url);
 const CHECKOUT = dirname(dirname(SELF));
@@ -224,13 +228,6 @@ function runHost(path = socketPath()) {
   const dir = dirname(path);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(dir, 0o700);
-  // ponytail: a second browser or profile's host takes the socket over and the last one started answers. If two
-  // profiles ever matter, name the socket per profile, which changes the contract in the README.
-  try {
-    unlinkSync(path);
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
 
   const pending = new Map();
   let nextId = 1;
@@ -293,7 +290,17 @@ function runHost(path = socketPath()) {
     });
   });
 
+  // Chromium can drop a host it is still starting, when the extension reloads just then, and never close its pipes. Such a
+  // host hears nothing, not even an end. With the socket it would leave every local tool without an answer.
+  let heard = false;
+  const unheard = setTimeout(() => stop(), HELLO_TIMEOUT_MS);
+
   const read = frameReader((message) => {
+    if (!heard) {
+      heard = true;
+      clearTimeout(unheard);
+      takeSocket();
+    }
     if (message.ask !== undefined) {
       // Only our own words reach the extension. Anything unforeseen could quote a path or an address.
       answerExtension(message)
@@ -309,10 +316,46 @@ function runHost(path = socketPath()) {
   });
 
   let socketInode = null;
+  const isOurs = () => statSync(path, { throwIfNoEntry: false })?.ino === socketInode;
+
+  // ponytail: with two browsers or profiles, the last host started answers, and another takes over when it stops. If two
+  // profiles ever matter, name the socket per profile, which changes the contract in the README.
+  const takeSocket = () => {
+    // Made under a name of its own, then moved into place in one step. Removing the old socket and listening at `path`
+    // lets a host starting at the same moment come in between: one then fails, or takes the other's socket for its own.
+    // The name is no longer than host.sock, since macOS cuts off a socket's path at 103 bytes.
+    const fresh = join(dir, `${process.pid}.tmp`);
+    rmSync(fresh, { force: true });
+    if (server.listening) server.close();
+    server.listen(fresh, () => {
+      chmodSync(fresh, 0o600);
+      socketInode = statSync(fresh).ino;
+      renameSync(fresh, path);
+      process.stderr.write(`browser-tab-helper host listening on ${path}\n`);
+      setTimeout(keepSocket, SOCKET_CHECK_MS);
+    });
+  };
+
+  // When an extension reloads, its old host can be the slower one to start: it replaces the new host's socket and then
+  // stops, or is killed and leaves a dead one. The extension sees nothing wrong with the new host, so only that host can
+  // put this right.
+  const keepSocket = () => {
+    const checkLater = () => setTimeout(keepSocket, SOCKET_CHECK_MS);
+    if (isOurs()) {
+      checkLater();
+      return;
+    }
+    const other = net.createConnection(path);
+    other.on('connect', () => {
+      other.destroy();
+      checkLater();
+    });
+    other.on('error', takeSocket);
+  };
+
   const stop = () => {
-    // Only remove the socket if it is still ours; a newer host may have replaced it.
     try {
-      if (socketInode !== null && statSync(path).ino === socketInode) unlinkSync(path);
+      if (isOurs()) unlinkSync(path);
     } catch {
       // Already gone.
     }
@@ -328,11 +371,6 @@ function runHost(path = socketPath()) {
 
   // The directory is already 0700; the umask makes the socket 0600 from the moment it exists.
   process.umask(0o177);
-  server.listen(path, () => {
-    chmodSync(path, 0o600);
-    socketInode = statSync(path).ino;
-    process.stderr.write(`browser-tab-helper host listening on ${path}\n`);
-  });
 }
 
 function runInstall(argv) {

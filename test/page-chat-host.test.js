@@ -44,6 +44,7 @@ async function start(t, { blocked = ['work.example'], answer } = {}) {
   const waiting = new Map();
   const others = [];
   child.stdout.on('data', frameReader((message) => (message.answer === undefined ? others.push(message) : waiting.get(message.answer)?.(message))));
+  child.stdin.write(encodeFrame({ hello: true }));
   await new Promise((done) => child.stderr.on('data', (chunk) => { log += chunk; if (log.includes('listening')) done(); }));
   t.after(async () => {
     const exited = new Promise((done) => child.on('exit', done));

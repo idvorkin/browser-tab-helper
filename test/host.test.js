@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -19,7 +19,8 @@ function tempDir() {
   return realpathSync(mkdtempSync(join(tmpdir(), 'bth-')));
 }
 
-async function startHost(t, sock = join(tempDir(), 'cache', 'host.sock'), origins = join(dirname(sock), 'origins.json')) {
+/** A host that has not heard from its extension yet. */
+function launchHost(t, sock, origins = join(dirname(sock), 'origins.json')) {
   const child = spawn(process.execPath, [HOST, ORIGIN], {
     env: { ...process.env, BROWSER_TAB_HELPER_SOCK: sock, BROWSER_TAB_HELPER_COMMENT_ORIGINS: origins },
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -32,7 +33,7 @@ async function startHost(t, sock = join(tempDir(), 'cache', 'host.sock'), origin
     else fromHost.push(message);
   }));
   const exited = new Promise((done) => child.on('exit', done));
-  await new Promise((done, fail) => {
+  const listening = new Promise((done, fail) => {
     child.stderr.on('data', (chunk) => {
       if (chunk.toString().includes('listening')) done();
     });
@@ -49,7 +50,17 @@ async function startHost(t, sock = join(tempDir(), 'cache', 'host.sock'), origin
     exited,
     nextRequest: () => (fromHost.length ? Promise.resolve(fromHost.shift()) : new Promise((done) => waiters.push(done))),
     answer: (message) => child.stdin.write(encodeFrame(message)),
+    hello: async () => {
+      child.stdin.write(encodeFrame({ hello: true }));
+      await listening;
+    },
   };
+}
+
+async function startHost(t, sock = join(tempDir(), 'cache', 'host.sock'), origins = undefined) {
+  const host = launchHost(t, sock, origins);
+  await host.hello();
+  return host;
 }
 
 /** A client per the contract: writes its text, reads until the host closes. */
@@ -269,6 +280,62 @@ test('a stale socket file left by a crash is replaced', async (t) => {
   assert.equal(JSON.parse(await answer).title, 'live');
 });
 
+/** Which of these hosts answers on the socket. A host that had to take it back may need a moment, so this asks again. */
+async function whoAnswers(sock, hosts) {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const answer = await ask(sock, '{"type":"front"}\n').catch((error) => error);
+    const { title } = answer instanceof Error ? {} : JSON.parse(answer);
+    if (title) return hosts.find(({ child }) => String(child.pid) === title);
+    if (Date.now() > deadline) throw new Error(`nobody answers: ${answer}`);
+    await new Promise((later) => setTimeout(later, 50));
+  }
+}
+const answerWithPid = async (host) => {
+  for (;;) {
+    const { id } = await host.nextRequest();
+    host.answer({ id, title: String(host.child.pid), url: '', selection: null });
+  }
+};
+
+// The goal these three hold: the extension's host always has its socket, also when a second one starts while it is starting.
+test('hosts started at the same moment all start, and while one is left it answers', async (t) => {
+  const sock = join(tempDir(), 'cache', 'host.sock');
+  let left = await Promise.all(Array.from({ length: 4 }, () => startHost(t, sock)));
+  left.forEach(answerWithPid);
+  while (left.length > 1) {
+    const holder = await whoAnswers(sock, left);
+    holder.child.stdin.end();
+    assert.equal(await holder.exited, 0);
+    left = left.filter((host) => host !== holder);
+  }
+  assert.equal(await whoAnswers(sock, left), left[0]);
+  assert.deepEqual(readdirSync(dirname(sock)), ['host.sock'], 'and nothing else is left in the folder');
+});
+
+test('a host whose socket was replaced takes it back when the other one is killed', async (t) => {
+  const sock = join(tempDir(), 'cache', 'host.sock');
+  const first = await startHost(t, sock);
+  const second = await startHost(t, sock);
+  [first, second].forEach(answerWithPid);
+  assert.equal(await whoAnswers(sock, [first, second]), second, 'the last one started answers');
+  second.child.kill('SIGKILL');
+  await second.exited;
+  assert.ok(existsSync(sock), 'a killed host leaves its socket behind');
+  assert.equal(await whoAnswers(sock, [first]), first);
+});
+
+test('a host its extension never spoke to, as the browser can leave behind, does not take the socket', async (t) => {
+  const sock = join(tempDir(), 'cache', 'host.sock');
+  const leftBehind = launchHost(t, sock);
+  const live = await startHost(t, sock);
+  [leftBehind, live].forEach(answerWithPid);
+  assert.equal(await whoAnswers(sock, [leftBehind, live]), live);
+  // It was running all along: it takes the socket as soon as it hears something. Had it done so before, it would not again.
+  await leftBehind.hello();
+  assert.equal(await whoAnswers(sock, [leftBehind, live]), leftBehind);
+});
+
 test('when Chrome goes away the host exits and removes its socket', async (t) => {
   const host = await startHost(t);
   host.child.stdin.end();
@@ -308,6 +375,7 @@ test('the installed launcher starts the host with no PATH at all', async () => {
   const sock = join(root, 'launched.sock');
   const child = spawn(launcherPath, [ORIGIN], { env: { BROWSER_TAB_HELPER_SOCK: sock, [ANY_RUNTIME]: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
   const exited = new Promise((done) => child.on('exit', done));
+  child.stdin.write(encodeFrame({ hello: true }));
   await new Promise((done) => child.stderr.on('data', (chunk) => { if (chunk.toString().includes('listening')) done(); }));
   assert.ok(statSync(sock).isSocket());
   child.stdin.end();

@@ -277,6 +277,8 @@ function connectHost() {
     hostPort = null;
     for (const done of [...hostAsks.values()]) done({ ok: false, error: HOST_SILENT, sent: true });
   });
+  // The host takes its socket when it hears this, not when it starts: see runHost in tools/host.js.
+  hostPort.postMessage({ hello: true });
 }
 
 // ---- R11: comment on any page ----

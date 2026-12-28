@@ -26,7 +26,7 @@ Node 22 or later.
 
    Then reload the extension. `--dir <directory>` writes the manifest somewhere else, for testing or for Chrome
    (`~/Library/Application Support/Google/Chrome/NativeMessagingHosts`). Run the extension in one browser at a time:
-   the last host started takes the socket.
+   the last host started takes the socket, and another gets it only when that one stops.
 
 To run it from a folder that no branch switch or clean-up touches, load a copy instead, and install the host from that
 copy too. The same line updates it later; with Developer mode on, the extension then reloads itself within a minute.
