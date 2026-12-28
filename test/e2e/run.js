@@ -184,6 +184,7 @@ export class Browser {
 const sentComments = [];
 
 function startPages() {
+  let hungPages = 0;
   const server = http.createServer((req, res) => {
     const { pathname, search } = new URL(req.url, 'http://x');
     if (pathname === '/service') {
@@ -283,10 +284,11 @@ function startPages() {
         </script>`;
     }
     // Hangs for good once loaded, as a stuck page does: script injection and CDP input then never answer.
-    // On a site of its own: Chromium may give the next page of the same site the renderer of a hung tab just closed, and
-    // that page then never loads. It resolves every name under localhost to loopback.
-    if (pathname.startsWith('/hang') && !req.headers.host.startsWith('hung.localhost')) {
-      res.writeHead(302, { location: `http://hung.localhost:${req.socket.localPort}${req.url}` });
+    // Each on a site of its own: Chromium may give the next page of the same site the renderer of a hung tab just closed,
+    // and that page then never loads. It resolves every name under localhost to loopback.
+    if (pathname.startsWith('/hang') && !req.headers.host.startsWith('hung-')) {
+      hungPages += 1;
+      res.writeHead(302, { location: `http://hung-${hungPages}.localhost:${req.socket.localPort}${req.url}` });
       res.end();
       return;
     }
@@ -1661,9 +1663,10 @@ async function main() {
       const inList = (expression) => third.evalIn(session, `(async () => { ${expression} })()`);
       const readPlace = async () => JSON.parse((await askSocket(privateSock, '{"type":"place"}\n')).line);
 
+      await until('the host', readPlace, 15_000);
       const { id: hung, tabs: [hungTab] } = await inList(`return chrome.windows.create({ url: '${base}/hang', focused: true })`);
       await untilHung(inList, hungTab.id);
-      const reading = until('an answer', readPlace, 15_000);
+      const reading = readPlace();
       await sleep(150);
       const opened = await inList(`const w = await chrome.windows.create({ incognito: true, focused: true, url: '${base}/place' });
         return { incognito: w.incognito, left: w.left, top: w.top, width: w.width, height: w.height };`);
