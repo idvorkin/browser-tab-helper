@@ -1616,10 +1616,13 @@ async function main() {
   // Source: "when I click comment nothing popped up", and the ask for a log that shows why.
   await check('R11 a press opens on a page still arriving, says why where it does not, and each is in the log without the address', async () => {
     writeFileSync(commentBlock, JSON.stringify(['work.example']));
-    rmSync(clickLog, { force: true });
+    // The host may write presses of earlier checks at any time during this one, so these pages have a site name that no
+    // other check uses, and only its entries count.
+    const site = 'pressed.localhost';
     const visit = async (path) => {
-      const tab = await open(path);
-      const session = await browser.page(`${base}${path}`);
+      const url = `${base.replace('127.0.0.1', site)}${path}`;
+      const tab = await inWorker(`return (await chrome.tabs.create({url: ${JSON.stringify(url)}, active: true})).id`);
+      const session = await browser.page(url);
       await browser.send('Page.bringToFront', {}, session);
       await until('its words', () => browser.evalIn(session, "Boolean(document.getElementById('text'))"));
       return {
@@ -1648,14 +1651,13 @@ async function main() {
       equal(await refusing.has('comments'), false, kind);
     }
     // Not in a hurry: the host may be slow to write, and the entries wait for it.
-    const lines = await until('the log', () => {
+    const ends = await until('the log', () => {
       const all = readFileSync(clickLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
-      const ends = all.filter(({ event }) => event === 'end');
-      if (ends.length !== 4) throw new Error(`not four ends: ${JSON.stringify(ends.map(({ click, result, reason }) => [click, result, reason]))}`);
-      return all;
+      const found = all.filter((entry) => entry.site === site && entry.event === 'end');
+      if (found.length !== 4) throw new Error(`not four ends: ${JSON.stringify(found.map(({ click, result, reason }) => [click, result, reason]))}`);
+      return found;
     }, 40_000);
-    equal(lines.filter(({ event }) => event === 'end').map(({ result, reason }) => reason ?? result), ['shown', 'hidden-password-field', 'password-field', 'password-unchecked']);
-    equal([...new Set(lines.map(({ site }) => site))], ['127.0.0.1']);
+    equal(ends.map(({ result, reason }) => reason ?? result), ['shown', 'hidden-password-field', 'password-field', 'password-unchecked']);
     ok(!/tok3n|pw-|arriving/.test(readFileSync(clickLog, 'utf8')), 'no address in the log');
   });
 
