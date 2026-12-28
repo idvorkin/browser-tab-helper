@@ -10,7 +10,7 @@ import { compileRules, decideCard, duplicateGroups, liveMutes, MUTE_MS, redundan
 import { sameFront, windowField } from './src/lib/front-window.js';
 import { buildLayout, planRestore, validateLayout } from './src/lib/layouts.js';
 import { normalizeUrl } from './src/lib/normalize.js';
-import { queryNames } from './src/lib/page-chat.js';
+import { articleRule, queryNames } from './src/lib/page-chat.js';
 import { pageComments, pageControls, readPlace, readSelection } from './src/lib/page-scripts.js';
 import { isPacked, reloadDecision, reopenRecord } from './src/lib/reload.js';
 import { restoreWindows } from './src/lib/restore.js';
@@ -393,8 +393,8 @@ function lineInPage(text, until, waiting) {
   setTimeout(() => host.remove(), until - Date.now());
   return true;
 }
-function prepareComments(names) {
-  return globalThis.browserTabHelperComments.prepare(names);
+function prepareComments(names, rule) {
+  return globalThis.browserTabHelperComments.prepare(names, rule);
 }
 function showComments() {
   return globalThis.browserTabHelperComments.show();
@@ -502,8 +502,10 @@ async function toggleComments(tab, onSelection, { step, frames: noteFrames }) {
   const own = await step('own-tool', () => run({ world: 'MAIN', func: hasOwnTool }));
   if (own === true) return refused('own-tool', OWN_TOOL);
 
-  await step('page-script', () => run({ files: ['src/content/comments.js'] }));
-  const ready = await step('prepare', () => run({ func: prepareComments, args: [queryNames(new URL(href).hostname)] }));
+  const { hostname } = new URL(href);
+  const rule = articleRule(hostname);
+  await step('page-script', () => run({ files: ['src/content/comments.js', ...(rule ? ['src/content/articles.js'] : [])] }));
+  const ready = await step('prepare', () => run({ func: prepareComments, args: [queryNames(hostname), rule] }));
   const doc = { tabId: tab.id, origin: new URL(href).origin };
   if (ready?.open) {
     await rememberOpen(documentId, doc);
@@ -690,10 +692,11 @@ const reading = new Map();
 /** A page's tool sends or reads. The page is who the browser says it is, never who the message says. */
 async function pageComment(message, sender) {
   const doc = (await openComments())[sender.documentId];
-  const { error, url, ask, what } = toolRequest(message, sender, doc !== undefined && doc.tabId === sender.tab?.id);
+  const { error, url, article, ask, what } = toolRequest(message, sender, doc !== undefined && doc.tabId === sender.tab?.id);
   if (error) return { ok: false, error };
   const run = async () => {
-    const problem = siteProblem(url, await askHost('page-chat-sites'));
+    const sites = await askHost('page-chat-sites');
+    const problem = siteProblem(url, sites) ?? (article ? siteProblem(article, sites) : null);
     if (problem) return { ok: false, error: problem };
     // Last, so that as little time as can be passes before it goes.
     const password = await lookForPassword(sender.tab.id, sender.documentId);

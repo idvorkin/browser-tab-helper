@@ -207,7 +207,9 @@ It is off everywhere until both of these are there:
 
 Nothing leaves before you press Send; the tool's boxes also turn off Edge's text prediction and spelling check, which
 would send your words to Microsoft as you type. Then it is the quote, the note, where in the page the quote is, the page's title and its address, without the `#`
-part and without its query, except the names listed in `src/data/page-query.js` (a video's `v`). It never starts in a
+part and without its query, except the names listed in `src/data/page-query.js` (a video's `v`). In a feed reader a comment
+belongs to the article you are reading, and carries its feed and original address; `src/data/article-sites.js` has the
+rule for each reader, The Old Reader for now. It never starts in a
 private window. A page set on it can read what you type into the tool while you type it, and can test guesses
 at the text the tool shows, so put every site that must not know on the block list.
 

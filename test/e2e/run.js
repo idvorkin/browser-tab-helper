@@ -75,17 +75,24 @@ async function until(what, fn, timeoutMs = 8000) {
 
 // ---- CDP over Node's built-in WebSocket ----
 
+// A browser outlives the run that started it, so whatever ends the run ends them too: an error, Ctrl-C, or a time limit.
+const running = new Set();
+process.on('exit', () => { for (const child of running) child.kill('SIGKILL'); });
+for (const [signal, code] of [['SIGHUP', 129], ['SIGINT', 130], ['SIGALRM', 142], ['SIGTERM', 143]]) process.on(signal, () => process.exit(code));
+
 export class Browser {
   static async launch({ extensionDir, userDataDir, env }) {
     // --disable-renderer-backgrounding: macOS runs a background tab's renderer at its lowest priority, and on a busy
     // computer such a tab took over 15 s to answer.
     const child = spawn(findChromium(), [
-      '--headless=new', '--use-fake-device-for-media-stream', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`,
+      '--headless=new', '--use-fake-device-for-media-stream', '--host-resolver-rules=MAP theoldreader.com 127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`,
       `--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`,
       '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check',
       '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-renderer-backgrounding', '--window-size=1200,800',
       'about:blank',
     ], { env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'pipe'] });
+    running.add(child);
+    child.once('exit', () => running.delete(child));
     const wsUrl = await new Promise((done, fail) => {
       let text = '';
       child.stderr.on('data', (chunk) => {
@@ -227,6 +234,37 @@ function startPages() {
         <section><h2>Calls</h2><h3>Speak</h3><button id=go aria-label="Start the call" style="position:absolute;left:20px;top:420px">Go</button>
         <input id=pw type=password value=hunter2><input id=typed value="typed words" placeholder="Your name"></section>
         <div style="height:4000px"></div><h2>Far below</h2><p>unseen words</p>`;
+    }
+    // A feed in The Old Reader, with made-up articles. The elements, the pane that scrolls inside the page, the keys j
+    // and k and the list of titles are as the reader's own public script has them.
+    if (pathname.startsWith('/feeds/')) {
+      const article = (id, title, link, words, feed = '') => `<div class="well post unread" id="post${id}" data-identifier="${id}">
+        ${search === '?list' ? `<div data-list-toggle=".list-post" data-list-target="#list${id}">${title}</div><div class="list-post" id="list${id}" style="display:none">` : '<div>'}
+        <h3 dir="ltr"><a href="${link}" target="_blank">${title}</a> <a class="spritz" href="#">Spritz</a></h3>
+        ${feed && `<a class="label label-feed" href="/feeds/77">${feed}</a>`}<div class="content"><div class="content-body"><p>${words}</p></div></div></div></div>`;
+      body = `<!doctype html><meta charset=utf-8><title>The Old Reader</title>
+        <style>body{margin:0;font:16px sans-serif}h1{margin:0;height:100px}.slide{position:absolute;top:100px;bottom:0;left:0;right:0;overflow-y:scroll}
+        .post{border-bottom:1px solid #ccc}.content{height:300px}.posts-filler{height:600px}[data-list-toggle]{height:130px}</style>
+        <h1>The Bread Letter</h1><div class="slide">
+        <div class="post sponsored" data-identifier="ad1"><h3><a href="https://ads.example/">Buy flour</a></h3></div>
+        ${article('5f01', 'How dough rises', 'https://bread.example/rise', 'A cool rise gives flavour.')}
+        ${article('5f02', 'Why  bread &amp; butter work', 'https://bread.example/butter?session=tok3n#tok3n', 'A cool rise gives flavour.')}
+        ${article('5f03', 'Salt', 'https://kitchen.example/salt', 'Weigh the salt.', 'Kitchen notes')}<div class="posts-filler"></div></div>
+        <script>
+          const slide = document.querySelector('.slide');
+          const posts = [...document.querySelectorAll('.post')];
+          const offset = (post) => post.getBoundingClientRect().top - slide.getBoundingClientRect().top;
+          const go = (post) => {
+            const list = post.querySelector('.list-post');
+            if (list) for (const other of document.querySelectorAll('.list-post')) other.style.display = other === list ? '' : 'none';
+            slide.scrollTop = Math.ceil(slide.scrollTop + offset(post));
+          };
+          document.addEventListener('keydown', ({ key }) => {
+            const next = key === 'j' ? posts.find((post) => Math.floor(offset(post)) > 2) : key === 'k' ? posts.findLast((post) => Math.ceil(offset(post)) < 0) : null;
+            if (next) go(next);
+          });
+          for (const toggle of document.querySelectorAll('[data-list-toggle]')) toggle.onclick = () => go(toggle.parentElement);
+        </script>`;
     }
     // The shape of a page with its own comments: the ids, the bubble, and a composer that sends on Save when ticked.
     if (pathname.startsWith('/comments')) {
@@ -1342,6 +1380,100 @@ async function main() {
 
       await choose();
       await until('the tool goes', async () => !(await host()));
+    } finally {
+      chat.closeAllConnections();
+      chat.close();
+    }
+  });
+
+  // Source: Igor's request that a comment made in The Old Reader says which article it is about.
+  await check('R11 in The Old Reader a comment and the chat belong to the article being read, however it was reached', async () => {
+    const chats = [];
+    const chat = http.createServer((req, res) => {
+      let posted = '';
+      req.on('data', (chunk) => { posted += chunk; });
+      req.on('end', () => {
+        chats.push({ url: req.url, body: posted && JSON.parse(posted) });
+        res.end(JSON.stringify({ ok: true, messages: [], receipts: {} }));
+      });
+    });
+    await new Promise((done) => chat.listen(0, '127.0.0.1', done));
+    const reader = `http://theoldreader.com:${new URL(base).port}`;
+    const threads = () => chats.filter(({ url }) => url.startsWith('/page-chat?')).map(({ url }) => new URL(url, 'http://x').searchParams.get('page'));
+    const chatIsOn = (id, how) => until(`the chat of ${id}, ${how}`, () => threads().at(-1) === `${reader}/posts/${id}`);
+    const openReader = async (path, first = '') => {
+      const url = `${reader}${path}`;
+      const tab = await inWorker(`return (await chrome.tabs.create({ url: '${url}' })).id`);
+      const session = await browser.page(url);
+      await until('the page', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
+      await browser.send('Page.bringToFront', {}, session);
+      await browser.evalIn(session, first);
+      await inWorker(`chrome.contextMenus.onClicked.dispatch({ menuItemId: 'comment-page' }, await chrome.tabs.get(${tab}))`);
+      const inTool = (what) => inWorker(`return (await chrome.scripting.executeScript({ target: { tabId: ${tab} }, args: [${JSON.stringify(what)}], func: ([id, value]) => {
+        const node = window.annotateRoot?.querySelector('#' + id);
+        if (!node?.getClientRects().length) return false;
+        if (value === null) node.click();
+        else node.value = value;
+        return true;
+      } }))[0].result`);
+      const clickTool = (id) => until(id, () => inTool([id, null]));
+      const click = async (css) => {
+        const { x, y } = await browser.evalIn(session, `(() => { const { x, y } = document.querySelector(${JSON.stringify(css)}).getBoundingClientRect(); return { x: x + 5, y: y + 5 }; })()`);
+        for (const type of ['mousePressed', 'mouseReleased']) await browser.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, session);
+      };
+      const comment = async (css, words) => {
+        const before = chats.filter(({ body }) => body).length;
+        await browser.evalIn(session, `{ const words = document.querySelector(${JSON.stringify(css)}); words.scrollIntoView({ block: 'center' }); getSelection().selectAllChildren(words); document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); }`);
+        await clickTool('blog-annot-btn');
+        await until('the note box', () => inTool(['blog-annot-text', words]));
+        await clickTool('blog-annot-send-one');
+        await until('the comment', () => chats.filter(({ body }) => body).length > before);
+        return chats.findLast(({ body }) => body).body;
+      };
+      await until('the tool', () => inWorker(`return (await chrome.scripting.executeScript({ target: { tabId: ${tab} }, func: () => Boolean(window.annotateRoot?.querySelector('#blog-annot-chat-toggle')?.getClientRects().length) }))[0].result`));
+      return { session, clickTool, click, comment };
+    };
+    try {
+      writeFileSync(chatConfig, JSON.stringify({ url: `http://127.0.0.1:${chat.address().port}`, token: 'stand-in' }), { mode: 0o600 });
+      writeFileSync(commentBlock, JSON.stringify(['work.example']));
+      const { session, clickTool, click, comment } = await openReader('/feeds/52a1b2c3');
+      const second = await comment('#post5f02 .content-body p', 'is it?');
+      equal([second.page_url, second.title], [`${reader}/posts/5f02`, 'Why bread & butter work · The Bread Letter']);
+      ok(second.text.startsWith('"A cool rise gives flavour." — is it?\n'), second.text);
+      ok(second.text.endsWith('\nArticle: https://bread.example/butter'), second.text);
+
+      await clickTool('blog-annot-chat-toggle');
+      await chatIsOn('5f02', 'where the comment was made');
+      const third = await comment('#post5f03 .content-body p', 'and this');
+      equal([third.page_url, third.title], [`${reader}/posts/5f03`, 'Salt · Kitchen notes'], 'the article has its feed\'s name on it');
+      await chatIsOn('5f03', 'after a comment there');
+
+      // A thread is read only once something was sent to it.
+      await comment('#post5f01 .content-body p', 'and the first');
+      await chatIsOn('5f01', 'after a comment there');
+      await browser.evalIn(session, "getSelection().removeAllRanges(); document.querySelector('.slide').scrollTop = document.querySelector('#post5f03').offsetTop + 50");
+      await chatIsOn('5f03', 'scrolled to');
+      await browser.evalIn(session, "document.querySelector('.slide').scrollTop = 0");
+      await chatIsOn('5f01', 'scrolled to');
+      await click('#post5f02 .content-body');
+      await chatIsOn('5f02', 'clicked');
+      // The one clicked is still in the window after each of these, below the pane's edge or behind it.
+      await browser.evalIn(session, "document.querySelector('.slide').scrollTop = document.querySelector('#post5f02').offsetTop");
+      await browser.evalIn(session, 'document.activeElement.blur()');
+      await press(session, 'k');
+      await chatIsOn('5f01', 'back with k');
+      await press(session, 'j');
+      await chatIsOn('5f02', 'on with j');
+      await press(session, 'j');
+      await chatIsOn('5f03', 'on with j again');
+
+      // One is open, and the title above it is the one a quarter of the way down.
+      const list = await openReader('/feeds/52a1b2c4?list', "document.querySelector('#post5f02 [data-list-toggle]').click(); document.querySelector('.slide').scrollTop = 0");
+      await list.clickTool('blog-annot-chat-toggle');
+      await chatIsOn('5f02', 'open in the list');
+      await list.click('#post5f01 [data-list-toggle]');
+      await chatIsOn('5f01', 'opened in the list');
+      ok(!JSON.stringify(chats).includes('tok3n'), 'nothing private from the links');
     } finally {
       chat.closeAllConnections();
       chat.close();
