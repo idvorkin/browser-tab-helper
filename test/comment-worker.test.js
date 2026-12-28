@@ -198,6 +198,21 @@ test('a comment on an article in a reader carries the article\'s own address, cu
   ]);
 });
 
+// Source: the request that a recording has the article's original address too.
+test('a recording on an article in a reader has the article\'s own address in its title, cut down, within what the server takes', async () => {
+  await start();
+  await press();
+  for (const [title, article] of [
+    ['Rise · Bread', 'https://bread.test/rise?session=tok3n#tok3n'], ['Rise · Bread', 'javascript:tok3n'], ['Rise · Bread', undefined],
+    ['é'.repeat(200), 'https://bread.test/rise'], ['Rise · Bread', `https://bread.test/${'x'.repeat(150)}`],
+  ]) await send({ ...RECORDING, title, article });
+  assert.deepEqual(toServer().map(({ talk }) => talk.title), [
+    'Rise · Bread · https://bread.test/rise', 'Rise · Bread', 'Rise · Bread',
+    // 200 letters: the address and its separator are 26 of them.
+    `${'é'.repeat(173)}… · https://bread.test/rise`, 'Rise · Bread',
+  ]);
+});
+
 test('an article from a blocked site stays private in a reader too', async () => {
   await start();
   await press();

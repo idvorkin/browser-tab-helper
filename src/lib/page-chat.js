@@ -6,7 +6,7 @@ import { PAGE_QUERY } from '../data/page-query.js';
 export const KEEP_QUERY_MAX = 5;
 
 export const TEXT_MAX = 4000;
-const TITLE_MAX = 200;
+export const TITLE_MAX = 200;
 // The browser takes at most 1 MB from the host in one message.
 const ANSWER_MAX_BYTES = 900_000;
 const MESSAGE_ID = /^[A-Za-z0-9_-]{8,64}$/;

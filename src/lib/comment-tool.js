@@ -1,6 +1,6 @@
 // R11: what the worker decides about the comment tool. The worker does the asking and the injecting.
 import { isBlocked } from './block-list.js';
-import { TEXT_MAX, pageAddress } from './page-chat.js';
+import { TEXT_MAX, TITLE_MAX, pageAddress } from './page-chat.js';
 import { pickTalk } from './page-talk.js';
 
 /** The menu entry's id and the command's name. */
@@ -30,6 +30,21 @@ function withArticle(text, article) {
   return article && typeof text === 'string' && [...text].length + [...line].length <= TEXT_MAX ? text + line : text;
 }
 
+// Less of a title than this says too little about the article.
+const TITLE_MIN = 40;
+/**
+ * A recording's title with its article's own address after it, the title shortened to make room; or without the address
+ * when that leaves too little of the title. The server passes on nothing else a recording could carry it in: `permalink`
+ * would put it in another thread than the article's comments.
+ */
+function titleWithArticle(title, article) {
+  const end = ` · ${article?.url}`;
+  const room = TITLE_MAX - [...end].length;
+  if (!article || typeof title !== 'string' || room < TITLE_MIN) return title;
+  const letters = [...title];
+  return (letters.length > room ? `${letters.slice(0, room - 1).join('')}…` : title) + end;
+}
+
 /**
  * What a message from a page's tool may ask of the host, or { error }. `sender` is the browser's word for who sent it,
  * `isOpen` says that a press put the tool into that very document, and the address in the message counts only on the
@@ -45,7 +60,7 @@ export function toolRequest(message, sender, isOpen) {
   if (!page || new URL(page.url).origin !== new URL(sender.url).origin) return no('that is another page');
   if (ask === 'talk-open') return { url: page.url, ask };
   const article = message.article === undefined ? null : pageAddress(message.article);
-  if (ask === 'talk-send') return { url: page.url, article: article?.url, ask: 'page-talk-send', what: { talk: { ...pickTalk(message), page_url: page.url } } };
+  if (ask === 'talk-send') return { url: page.url, article: article?.url, ask: 'page-talk-send', what: { talk: { ...pickTalk(message), page_url: page.url, title: titleWithArticle(message.title, article) } } };
   return ask === 'send'
     ? { url: page.url, article: article?.url, ask: 'page-chat-send', what: { page_url: page.url, title: message.title, text: withArticle(message.text, article), id: message.id, ...(message.reply_to !== undefined && { reply_to: message.reply_to }) } }
     : { url: page.url, ask: 'page-chat-read', what: { page: page.url, after: message.after } };
