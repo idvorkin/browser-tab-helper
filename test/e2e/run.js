@@ -77,11 +77,13 @@ async function until(what, fn, timeoutMs = 8000) {
 
 export class Browser {
   static async launch({ extensionDir, userDataDir, env }) {
+    // --disable-renderer-backgrounding: macOS runs a background tab's renderer at its lowest priority, and on a busy
+    // computer such a tab took over 15 s to answer.
     const child = spawn(findChromium(), [
       '--headless=new', '--use-fake-device-for-media-stream', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`,
       `--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`,
       '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check',
-      '--disable-sync', '--disable-background-networking', '--disable-component-update', '--window-size=1200,800',
+      '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-renderer-backgrounding', '--window-size=1200,800',
       'about:blank',
     ], { env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'pipe'] });
     const wsUrl = await new Promise((done, fail) => {
