@@ -75,6 +75,11 @@ async function until(what, fn, timeoutMs = 8000) {
 
 // ---- CDP over Node's built-in WebSocket ----
 
+// A browser outlives the run that started it, so whatever ends the run ends them too: an error, Ctrl-C, or a time limit.
+const running = new Set();
+process.on('exit', () => { for (const child of running) child.kill('SIGKILL'); });
+for (const [signal, code] of [['SIGHUP', 129], ['SIGINT', 130], ['SIGALRM', 142], ['SIGTERM', 143]]) process.on(signal, () => process.exit(code));
+
 export class Browser {
   static async launch({ extensionDir, userDataDir, env }) {
     // --disable-renderer-backgrounding: macOS runs a background tab's renderer at its lowest priority, and on a busy
@@ -86,6 +91,8 @@ export class Browser {
       '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-renderer-backgrounding', '--window-size=1200,800',
       'about:blank',
     ], { env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'pipe'] });
+    running.add(child);
+    child.once('exit', () => running.delete(child));
     const wsUrl = await new Promise((done, fail) => {
       let text = '';
       child.stderr.on('data', (chunk) => {
