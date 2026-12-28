@@ -47,7 +47,7 @@ export function toolRequest(message, sender, isOpen) {
   const article = message.article === undefined ? null : pageAddress(message.article);
   if (ask === 'talk-send') return { url: page.url, article: article?.url, ask: 'page-talk-send', what: { talk: { ...pickTalk(message), page_url: page.url } } };
   return ask === 'send'
-    ? { url: page.url, article: article?.url, ask: 'page-chat-send', what: { page_url: page.url, title: message.title, text: withArticle(message.text, article), id: message.id } }
+    ? { url: page.url, article: article?.url, ask: 'page-chat-send', what: { page_url: page.url, title: message.title, text: withArticle(message.text, article), id: message.id, ...(message.reply_to !== undefined && { reply_to: message.reply_to }) } }
     : { url: page.url, ask: 'page-chat-read', what: { page: page.url, after: message.after } };
 }
 

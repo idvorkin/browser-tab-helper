@@ -216,6 +216,9 @@ own thread. The answers show beside the page.
 - **Chat** in the corner opens the page's conversation: answers, and a box to write without a quote. There Enter is
   Send. Line breaks never send, unlike on the blog: dictation often pastes its text, and pasted text must not send
   itself.
+  - Each question is a card with its short answer, and follow-ups stay inside it. **Ask about this** on a card makes the
+    next message a follow-up. The server decides which message belongs to which card. When it sends no cards, or too many
+    for one message from the host, the panel shows the messages one after another.
 - **Talk** in the corner records what you say while you point at things in the page. **Stop** keeps the recording and sends
   nothing, and a recording stops by itself after 5 minutes. **Send** sends it, and the words are written down on the
   server, each beside what you pointed at. They do not show while you speak, unlike on the blog.
@@ -245,7 +248,7 @@ own thread. The answers show beside the page.
   text prediction, and a browser may do the same for spelling. The tool's boxes say no to both, so they have no
   predictions and no red lines under words.
 - A message holds the quote, the note with its kind if one was picked (fix, cut, question…), the page's title and its
-  address, and an id of its own so a retry is recognised. Its last line says where the quote is: the path to its element
+  address, and an id of its own so a retry is recognised. A follow-up also names the card it is about. Its last line says where the quote is: the path to its element
   in tag names and counts, which match it is when the words are there more than once, and up to 30 characters of the page
   on each side. Never an id, a class or another attribute, which can be private. On a feed reader the article's original
   address comes after that. Nothing else.

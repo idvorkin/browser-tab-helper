@@ -173,7 +173,7 @@ function blockList() {
 }
 
 /** Runs one request of the extension's. The worker has checked the page too; this does not rely on it. */
-async function answerExtension({ ask, page_url, page, title, text, id, after, talk, entries }) {
+async function answerExtension({ ask, page_url, page, title, text, id, reply_to, after, talk, entries }) {
   // First, since a click that failed for want of a block list is one to log.
   if (ask === 'comment-log') {
     writeClicks(entries);
@@ -194,10 +194,10 @@ async function answerExtension({ ask, page_url, page, title, text, id, after, ta
     return { ok: true, text_used: answer.text_used === true };
   }
   const wrong = sending
-    ? sendProblem({ title, text, id })
+    ? sendProblem({ title, text, id, reply_to })
     : after !== undefined && typeof after !== 'string' && 'the last message is not named';
   if (wrong) throw new Error(wrong);
-  const request = sending ? sendRequest({ page_url, title, text, id }) : readRequest({ page, after });
+  const request = sending ? sendRequest({ page_url, title, text, id, reply_to }) : readRequest({ page, after });
   return trimAnswer(await callCockpit(readCockpit({ path: configPath() }), request));
 }
 

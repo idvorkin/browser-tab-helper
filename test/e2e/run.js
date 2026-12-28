@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createBridge } from '../../tools/bridge.js';
 import { isEntryPoint } from '../../tools/entry.js';
 import { extensionIdForPath, installHost } from '../../tools/host.js';
+import { CARDS_ANSWER } from '../cards-answer.js';
 
 const CHECKOUT = realpathSync(fileURLToPath(new URL('../../', import.meta.url))).replace(/\/$/, '');
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -423,6 +424,19 @@ async function main() {
   };
   const closeAllBut = async (...keep) => {
     await inWorker(`for (const t of await chrome.tabs.query({})) if (!${JSON.stringify(keep)}.includes(t.id)) await chrome.tabs.remove(t.id).catch(()=>{});`);
+  };
+
+  /** The comment tool open in this tab. Its root is closed to the page, so this looks from the extension's own script world. */
+  const toolIn = (tab) => {
+    const inTool = (css, get) => inWorker(`return (await chrome.scripting.executeScript({ target: { tabId: ${tab} }, args: [${JSON.stringify(css)}, ${JSON.stringify(get)}], func: (css, get) => {
+      const nodes = [...window.annotateRoot?.querySelectorAll(css) ?? []].filter((node) => node.getClientRects().length);
+      if (get === 'texts') return nodes.map((node) => node.textContent);
+      const [node] = nodes;
+      if (!node) return null;
+      if (get === 'press') node.click();
+      return get === 'press' ? true : get === 'width' ? node.getBoundingClientRect().width : node.textContent;
+    } }))[0].result`);
+    return { inTool, press: (css) => until(css, () => inTool(css, 'press')) };
   };
 
   /** Two tabs on one page: `first` then `second`, the second carrying the card. */
@@ -1498,13 +1512,7 @@ async function main() {
       const session = await browser.page(`${base}/csp-comment?talk=tok3n`);
       await until('the page', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
       await inWorker(`chrome.contextMenus.onClicked.dispatch({ menuItemId: 'comment-page' }, await chrome.tabs.get(${tab}))`);
-      const inTool = (css, get) => inWorker(`return (await chrome.scripting.executeScript({ target: { tabId: ${tab} }, args: [${JSON.stringify(css)}, ${JSON.stringify(get)}], func: (css, get) => {
-        const node = window.annotateRoot?.querySelector(css);
-        if (!node?.getClientRects().length) return null;
-        if (get === 'press') node.click();
-        return get === 'press' ? true : get === 'width' ? node.getBoundingClientRect().width : node.textContent;
-      } }))[0].result`);
-      const press = (css) => until(css, () => inTool(css, 'press'));
+      const { inTool, press } = toolIn(tab);
       const micTabs = () => inWorker("return (await chrome.tabs.query({ url: chrome.runtime.getURL('src/page/mic.html') })).map(({ id }) => id)");
 
       await press('#blog-annot-talk');
@@ -1533,6 +1541,74 @@ async function main() {
       equal([body.page_url, body.mime.startsWith('audio/webm'), body.audio.startsWith('GkXf'), body.duration_ms > 1000], [`${base}/csp-comment`, true, true, true]);
       equal([body.targets.length > 0, body.targets.every((target) => !('id' in target)), body.trace.length > 0], [true, true, true], JSON.stringify(body.targets));
       ok(!JSON.stringify(chats).includes('tok3n'), 'no token');
+    } finally {
+      chat.closeAllConnections();
+      chat.close();
+    }
+  });
+
+  // Source: the request that the extension's page chat shows the blog's question cards (blog pull request 1256).
+  await check('R11 the chat shows messages without cards, cards once the server sends them, and a follow-up stays on its card', async () => {
+    const posts = [];
+    const thread = structuredClone(CARDS_ANSWER);
+    let sendsCards = false;
+    const chat = http.createServer((req, res) => {
+      let posted = '';
+      req.on('data', (chunk) => { posted += chunk; });
+      req.on('end', () => {
+        const { cards, ...plain } = thread;
+        if (req.method !== 'POST') {
+          const after = new URL(req.url, 'http://x').searchParams.get('after');
+          const messages = thread.messages.slice(thread.messages.findIndex(({ id }) => id === after) + 1);
+          res.end(JSON.stringify({ ...plain, messages, ...(sendsCards && { cards }) }));
+          return;
+        }
+        const body = JSON.parse(posted);
+        posts.push(body);
+        const message = { id: body.id, ts: new Date().toISOString(), who: 'igor', text: body.text };
+        thread.messages.push(message);
+        const about = cards.find(({ rows }) => rows.includes(body.reply_to));
+        if (about) {
+          about.rows.push(body.id);
+          about.more = [...about.more ?? [], { id: body.id, words: body.text }];
+        } else cards.push({ id: body.id, title: body.text, state: 'sent', says: 'Sent', rows: [body.id] });
+        res.end(JSON.stringify({ ok: true, messages: [message] }));
+      });
+    });
+    await new Promise((done) => chat.listen(0, '127.0.0.1', done));
+    try {
+      writeFileSync(chatConfig, JSON.stringify({ url: `http://127.0.0.1:${chat.address().port}`, token: 'stand-in' }), { mode: 0o600 });
+      writeFileSync(commentBlock, JSON.stringify(['work.example']));
+      const tab = await open('/csp-cards');
+      const session = await browser.page(`${base}/csp-cards`);
+      await until('the page', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
+      await browser.send('Page.bringToFront', {}, session);
+      await inWorker(`chrome.contextMenus.onClicked.dispatch({ menuItemId: 'comment-page' }, await chrome.tabs.get(${tab}))`);
+      const { inTool, press } = toolIn(tab);
+      const say = async (text) => {
+        await browser.send('Input.insertText', { text }, session);
+        await press('#blog-annot-chat-send');
+        await until(text, () => posts.some((post) => post.text === text));
+      };
+
+      await press('#blog-annot-chat-toggle');
+      await say('Is it on every page?');
+      const messages = await until('the messages', async () => { const said = await inTool('.bac-msg', 'texts'); return said.length === 6 && said; });
+      ok(messages[1].includes('Every script and style'), messages[1]);
+      equal(await inTool('.baq', 'texts'), [], 'no card without cards');
+
+      sendsCards = true;
+      const titles = ["What does this page's policy block?", 'Who set it?', 'Is it on every page?'];
+      await until('the cards', async () => (await inTool('.baq', 'texts')).length === 3, 15_000);
+      equal(await inTool('.baq-title', 'texts'), titles);
+      equal(await inTool('.baq-answer', 'texts'), ['Every script and style the page asks for.'], 'the short answer');
+      equal(await inTool('.baq-then > div', 'texts'), ['You: Does it stop the extension too?', "Larry: No. Extensions run outside the page's policy."], 'follow-ups inside');
+
+      await press('.baq-ask');
+      await say('And its frames?');
+      await until('the follow-up on its card', async () => (await inTool('.baq:first-child .baq-then > div', 'texts')).at(-1) === 'You: And its frames?', 15_000);
+      equal(await inTool('.baq-title', 'texts'), titles, 'no card of its own');
+      equal(posts.map(({ text, reply_to }) => [text, reply_to ?? null]), [['Is it on every page?', null], ['And its frames?', 'pc-policy01']]);
     } finally {
       chat.closeAllConnections();
       chat.close();

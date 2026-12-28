@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CLICK_LOG_BYTES } from '../tools/click-log.js';
 import { ANY_RUNTIME, encodeFrame, frameReader } from '../tools/host.js';
+import { CARDS_ANSWER } from './cards-answer.js';
 
 const HOST = fileURLToPath(new URL('../tools/host.js', import.meta.url));
 const SECRET = 'stand-in.secret-1';
@@ -129,6 +130,55 @@ test('a very long conversation comes back with its newest part, under the browse
   assert.ok(Buffer.byteLength(JSON.stringify(out)) < 1024 * 1024);
   assert.equal(out.messages.at(-1).id, 'm199');
   assert.ok(out.messages.length > 20 && out.messages.length < 200);
+});
+
+// Source: the request that the extension's page chat shows the blog's question cards (blog pull request 1256).
+test('the question cards come with their messages, and nothing else the server adds', async (t) => {
+  const secret = CARDS_ANSWER.cards.map((card) => ({ ...card, secret: 'private-key' }));
+  const host = await start(t, { answer: () => ({ value: { ...CARDS_ANSWER, cards: secret } }) });
+  assert.deepEqual(await host.ask('page-chat-read', { page: 'https://a.test/' }), CARDS_ANSWER);
+});
+
+test('a later read has only the new messages, and still every card', async (t) => {
+  const newest = CARDS_ANSWER.messages.slice(-1);
+  const host = await start(t, { answer: () => ({ value: { ...CARDS_ANSWER, messages: newest } }) });
+  const out = await host.ask('page-chat-read', { page: 'https://a.test/', after: 'b2c3d4e5f6a1' });
+  assert.deepEqual([out.messages, out.cards], [newest, CARDS_ANSWER.cards]);
+});
+
+/** A thread of `count` questions, each with its answer and its card. */
+const longThread = (count, words) => {
+  const ids = Array.from({ length: count }, (_, i) => [`question-${i}`, `answer-${i}`]);
+  return {
+    ok: true, receipts: {},
+    messages: ids.flatMap(([q, a]) => [{ id: q, who: 'igor', ts: 'T', text: 'Why?' }, { id: a, who: 'larry', ts: 'T', text: 'é'.repeat(words) }]),
+    cards: ids.map(([q, a]) => ({ id: q, title: 'Why?', state: 'answered', says: 'Answered', rows: [q, a], answer: a, more: [{ id: a, words: 'é'.repeat(240) }] })),
+  };
+};
+
+test('a very long conversation keeps the cards of the messages it keeps, under the browser\'s limit', async (t) => {
+  const host = await start(t, { answer: () => ({ value: longThread(200, 6000) }) });
+  const out = await host.ask('page-chat-read', { page: 'https://a.test/' });
+  assert.ok(Buffer.byteLength(JSON.stringify(out)) < 1024 * 1024);
+  const kept = new Set(out.messages.map(({ id }) => id));
+  assert.ok(kept.has('answer-199') && !kept.has('answer-0'));
+  assert.deepEqual(out.cards.map(({ answer }) => answer), [...kept].filter((id) => id.startsWith('answer-')));
+});
+
+test('cards too big for one answer stay away, all of them, so the messages show as before', async (t) => {
+  const host = await start(t, { answer: () => ({ value: longThread(1500, 1) }) });
+  const out = await host.ask('page-chat-read', { page: 'https://a.test/' });
+  assert.deepEqual([out.messages.length, 'cards' in out], [3000, false]);
+});
+
+test('a follow-up names the question it is about, and a name that is none never leaves', async (t) => {
+  const host = await start(t);
+  assert.equal((await host.ask('page-chat-send', { ...NOTE, reply_to: 'pc-policy01' })).ok, true);
+  assert.equal(host.got[0].body.reply_to, 'pc-policy01');
+  for (const reply_to of ['', 'short', 'pc policy 01', 'x'.repeat(65), 7, null, { id: 'pc-policy01' }, ['pc-policy01']]) {
+    assert.match((await host.ask('page-chat-send', { ...NOTE, reply_to })).error, /question this is about/, JSON.stringify(reply_to));
+  }
+  assert.equal(host.got.length, 1);
 });
 
 test('a server that is down is an answer, and the host goes on', async (t) => {
