@@ -17,6 +17,12 @@ test('beside: a page already open there is shown again, not opened twice', () =>
   assert.deepEqual(besidePlan({ ...tab, pendingUrl: 'https://a.test/open' }, opener, [left, right]), { windowId: 20, existing: 5 });
 });
 
+// R10: "If that window already has the page open, it shows that tab again." Chrome reports a loading tab this way.
+test('beside: a page still loading there is shown again too', () => {
+  const loading = { ...right, tabs: [{ id: 5, url: '', pendingUrl: 'https://a.test/open' }] };
+  assert.deepEqual(besidePlan({ ...tab, pendingUrl: 'https://a.test/open' }, opener, [left, loading]), { windowId: 20, existing: 5 });
+});
+
 test('beside: links on every other page are left alone', () => {
   for (const url of ['https://a.test/', 'https://a.test/CallLarry/board/index.html', 'file:///tmp/index.html', undefined]) {
     assert.equal(besidePlan(tab, { ...opener, url }, [left, right]), null, url);

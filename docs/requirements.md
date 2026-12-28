@@ -190,7 +190,7 @@ Off unless switched on from the list page. A service worker cannot listen on a p
 
 - A link clicked on the call page (the call-larry skill's `CallLarry/board/index.html`) opens in the normal window furthest
   to the right, and that window comes to the front. The call page stays in view.
-- If that window already has the page open, it shows that tab again.
+- If that window already has the page open, or is still loading it, it shows that tab again.
 - With no second window, or only minimized, popup or private ones, the link opens as usual. No other page is affected.
 
 ## R11. Comment on any page
