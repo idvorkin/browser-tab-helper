@@ -245,6 +245,9 @@ own thread. The answers show beside the page.
   draft that is in the box, while the cursor is there. It can also put words of its own into that box, as late as the
   moment you send. It cannot press Send. **The block list is the real protection:** list every site that must not
   know what you write about it.
+- **It can also search what the tool shows.** `window.find` looks inside a closed shadow root in Chromium, though not in
+  WebKit. It hands over no text, but it says whether a guess is there, so a page set on it could spell out an answer or a
+  saved comment letter by letter while that box is open. It finds nothing in a closed box.
 - Otherwise the page finds nothing: not the saved comments, not a closed draft, not the answers. The tool draws in a
   closed shadow root and keeps its words in the extension's own storage, never the site's. That storage is on this Mac,
   in the browser's profile, until the comment is sent or discarded.
@@ -322,17 +325,17 @@ own thread. The answers show beside the page.
     the page hears none of those keys,
   - words typed and not sent are there after a second press, and after a reload,
   - a script in the page finds neither a saved note nor an answer in the document, the site's storage, `window` or a
-    selection (what is in the box with the cursor is the exception named under Privacy),
+    selection (what is in the box with the cursor, and what `window.find` confirms, are the exceptions named under
+    Privacy),
   - nothing is put into a blocked site, a private window, a page with its own tool, or a page with a password field: plain,
     hidden, in an open shadow root, in a frame of the same site and of another,
   - a password field that comes while the tool is open: Send sends nothing, the tool goes and says why, and the words are
     there once the field is gone.
 - A marker older than 30 days goes, and a newer one and every unsent word stay.
-- By hand in Edge: whether a page can find or read the tool's saved text through the browser's search or selection, dictation
-  into the note box and the chat box, Escape after dictation, and one real comment and answer.
+- By hand in Edge: dictation into the note box and the chat box, Escape after dictation, and one real comment and answer.
 
 **Open:** a frame served by the extension, with the text boxes and the answers in it, would keep the page from hearing
-what is typed and from adding words. Worth doing if the block list proves too little.
+what is typed, from adding words and from searching the answers. Worth doing if the block list proves too little.
 
 **Not here:** commenting from a phone, other people's comments, and the `comments` requests of R7, which still work only
 on a page's own tool. Sites that load the comment tool themselves keep doing so.

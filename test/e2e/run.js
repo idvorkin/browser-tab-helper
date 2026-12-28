@@ -1283,8 +1283,8 @@ async function main() {
       equal(await inTool(['blog-annot-text', 'value']), 'needs an example');
       equal(await browser.evalIn(session, "[document.documentElement.outerHTML.includes('needs an example'), localStorage.length, typeof window.blogAnnotate, typeof window.annotateTransport]"),
         [false, siteKeeps, 'undefined', 'undefined'], 'what the page can look up');
-      // For the open question of whether a page can find the tool's words through the browser's own search.
-      equal(await browser.evalIn(session, "[window.find('Send to Larry', false, false, true), String(getSelection()).includes('Larry')]"), [false, false], 'window.find');
+      // Chromium's search does look into a closed root, so a match is no failure (R11, Privacy). Handing over the words is.
+      equal(await browser.evalIn(session, "window.find('Send to Larry', false, false, true); String(getSelection()).includes('Larry')"), false, 'the search selects none of the tool\'s words');
       equal(chats, [], 'nothing before Send');
       await click('blog-annot-send-one');
       await until('the comment', () => chats.some(({ method }) => method === 'POST'));
