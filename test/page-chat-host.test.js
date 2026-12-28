@@ -2,12 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CLICK_LOG_BYTES } from '../tools/click-log.js';
 import { ANY_RUNTIME, encodeFrame, frameReader } from '../tools/host.js';
 
 const HOST = fileURLToPath(new URL('../tools/host.js', import.meta.url));
@@ -35,6 +36,7 @@ async function start(t, { blocked = ['work.example'], answer } = {}) {
   const proxy = Object.fromEntries(['http_proxy', 'HTTP_PROXY', 'https_proxy', 'HTTPS_PROXY'].map((name) => [name, 'http://127.0.0.1:1']));
   const env = { ...process.env, ...proxy, NODE_USE_ENV_PROXY: '1', NO_PROXY: '', no_proxy: '', [ANY_RUNTIME]: '1', HOME: dir, BROWSER_TAB_HELPER_SOCK: join(dir, 'c', 'h.sock'), BROWSER_TAB_HELPER_COMMENT_BLOCK: list, BROWSER_TAB_HELPER_CHAT_CONFIG: config };
   delete env.LARRY_COCKPIT_URL;
+  delete env.BROWSER_TAB_HELPER_COMMENT_LOG; // So that the log is in the stand-in home.
   delete env.LARRY_COCKPIT_TOKEN;
   const child = spawn(process.execPath, [HOST, 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
   let log = '';
@@ -52,7 +54,7 @@ async function start(t, { blocked = ['work.example'], answer } = {}) {
   });
   let next = 1;
   return {
-    got, list, others, env, child, log: () => log,
+    dir, got, list, others, env, child, log: () => log,
     ask: (ask, what = {}) => new Promise((done) => {
       const askId = next++;
       waiting.set(askId, ({ answer: _, ...rest }) => done(rest));
@@ -181,4 +183,24 @@ test('a recording for a blocked site, or a broken one, goes nowhere', async (t) 
   ]) assert.match((await host.ask('page-talk-send', { talk: { ...TALK, ...change } })).error, why);
   assert.equal((await host.ask('page-talk-send')).ok, false);
   assert.deepEqual(host.got, []);
+});
+
+// Source: the ask for a log on this Mac with site names only, never a path, the page's text or what was typed.
+test('the click log is this user\'s alone, holds only names and numbers, and works without a block list', async (t) => {
+  const host = await start(t, { blocked: null });
+  const file = join(host.dir, 'Library', 'Logs', 'browser-tab-helper', 'comment-clicks.jsonl');
+  const at = '2026-12-28T20:22:00.000Z';
+  const fine = { at, click: 7, event: 'end', version: '0.1.0', site: 'x.com', from: 'page', result: 'refused', reason: 'password-field', ms: 16, steps: [{ step: 'address', ms: 3 }], frames: { asked: 2, masked: 1, silent: 0 } };
+  const out = await host.ask('comment-log', { entries: [
+    { ...fine, title: 'tok3n', url: 'https://x.com/tok3n', steps: [{ step: 'address', ms: 3, error: 'tok3n' }, { step: 'tok3n', ms: 1 }], frames: { ...fine.frames, text: 'tok3n' } },
+    { at, click: 8, event: 'start', site: 'x.com/tok3n', version: 'tok3n', result: 'tok3n', reason: 'cannot access tok3n', ms: 'tok3n' },
+    { note: 'tok3n' }, 'tok3n', null,
+  ] });
+  assert.deepEqual(out, { ok: true });
+  assert.deepEqual(readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line)), [fine, { at, click: 8, event: 'start' }]);
+  assert.deepEqual([statSync(file).mode & 0o777, statSync(join(file, '..')).mode & 0o777], [0o600, 0o700]);
+
+  writeFileSync(file, 'x'.repeat(CLICK_LOG_BYTES));
+  await host.ask('comment-log', { entries: [fine] });
+  assert.deepEqual([JSON.parse(readFileSync(file, 'utf8')), statSync(`${file}.1`).size], [fine, CLICK_LOG_BYTES]);
 });

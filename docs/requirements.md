@@ -206,7 +206,7 @@ own thread. The answers show beside the page.
   it again takes the tool away. A plain click on the icon still opens the list (R4).
 - The same entry is in the page's own right-click menu. On selected text it is **Comment on “…”** instead, which opens the
   tool if it is not open and starts a comment on that text. All the limits below hold for both, and what stops them shows
-  on the icon. Neither needs a new permission.
+  in the page and on the icon. Neither needs a new permission.
 - The same is a command with no default key, since a browser gives an extension four default keys at most and the card
   has them. Set one at `edge://extensions/shortcuts`. "A press" below is any of these.
 - The tool never comes by itself: not on a page load, not after a reload, not in another tab.
@@ -283,10 +283,32 @@ own thread. The answers show beside the page.
   read: `~/Library/Application Support/browser-tab-helper/comment-block.json`, such as `["example.com"]`. A name covers
   its subdomains too. An IPv6 address goes in its brackets, and an IPv4 address also covers its form inside IPv6.
 - It is read at every press and at every send, so a change counts at once.
-- The extension checks it before it puts anything in the page, and the host checks it again before it sends or reads.
+- The extension checks it before it puts anything of the tool in the page, and the host checks it again before it sends or reads.
 - **Until the file exists the tool is off everywhere**, and a press opens the list page with how to set it up. The same
   goes for a file that cannot be read, has an entry that is not a site's name, or is empty: when in doubt, off.
-- On a blocked site a press puts nothing in the page. The icon shows it for a moment, and why is in its tooltip.
+- On a blocked site a press puts no tool in the page and reads nothing there. A line in the corner says why (see below).
+
+**A press always shows something**
+
+- A press that does not open the tool says why, in one red line in the corner of the page, for 12 seconds. The icon has the same
+  words in its tooltip. Where the page shows no line (it refuses scripts, or is stuck) and the icon is not on the toolbar, the list
+  page opens with them.
+- The line is in a closed shadow root. It holds only the extension's own words and goes on any page, a blocked site
+  too. The page can notice that something was added, not what it says.
+- After 1 second without the tool, a grey line says what it is waiting for. A second press meanwhile says it again.
+- Each step has a limit: 5 seconds for the helper and 3 for each step in the page. The line then names the step.
+- A page still arriving gets the tool too. The press waits about a second at most for the rest of it.
+
+**The log of presses**
+
+- `~/Library/Logs/browser-tab-helper/comment-clicks.jsonl`, for this user only. The native host writes it. While the host is away the
+  extension keeps the entries, 500 at most, and hands them over later.
+- A line when a press starts, so that one that hangs leaves a trace, and one when it ends: the time, the press's number, the
+  version, the site's name, page or selection, each step with its milliseconds, how many frames were asked for a password field,
+  how it ended with a fixed reason, and the total.
+- Never the path, the query, the title, selected or typed words, or the browser's own error texts, which can quote the address.
+  The host drops anything not on its list of fields. A private window has no site in it.
+- At about 1 MB the file becomes the one older file.
 
 **A page with a password field**
 
@@ -297,9 +319,10 @@ own thread. The answers show beside the page.
   into, another site's included. It asks for no new permission.
 - **A hidden one counts too.** A login form that is closed now can open without anything else changing, and a page can hide
   one in more ways than a check can know. The price: a site that keeps a closed login form in every page gets no tool.
-- It is checked at the press, before anything is put in the page, and again just before each send and each reading of the
+- It is checked at the press, before the tool is put in the page, and again just before each send and each reading of the
   answers, since a login form can come later. Between those, a tool that is open stays.
-- At a press, the icon shows it for a moment, and why is in its tooltip, as on a blocked site.
+- At a press, a line in the corner says so, as on a blocked site, and says when the field is one you cannot see.
+- On a page still arriving, it is checked once more when the page is in. If a field came, the tool closes.
 - With the tool open, that send or reading does not go out, and the tool closes. A notice in the corner says why for some
   seconds, and so does the icon. Words not sent are kept, and are there when the tool next opens on that page. When they
   cannot be kept, the tool stays open and sends nothing.

@@ -669,10 +669,14 @@ $('open-section').addEventListener('click', () => report('Open section', async (
 // ---- R11: how to set comments up, after a press that could not start them ----
 
 async function renderCommentSetup() {
-  const { commentSetup } = await chrome.storage.session.get('commentSetup');
+  const { commentSetup, commentNote } = await chrome.storage.session.get(['commentSetup', 'commentNote']);
   $('comment-setup').hidden = !commentSetup;
   $('comment-problem').textContent = commentSetup ?? '';
+  // What a page could not show itself, while the icon is not on the toolbar.
+  $('comment-note').hidden = !commentNote;
+  $('comment-note-text').textContent = commentNote ?? '';
 }
+$('comment-note-close').addEventListener('click', () => chrome.storage.session.remove('commentNote'));
 $('comment-setup-close').addEventListener('click', () => chrome.storage.session.remove('commentSetup'));
 chrome.storage.session.onChanged.addListener(renderCommentSetup);
 renderCommentSetup();

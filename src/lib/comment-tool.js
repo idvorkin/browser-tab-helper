@@ -8,12 +8,21 @@ export const COMMENT_PAGE = 'comment-page';
 /** The id of the menu entry on selected text. */
 export const COMMENT_SELECTION = 'comment-selection';
 
-/** Why a page gets no tool before anyone is asked anything, or null. */
-export function pressProblem({ url, incognito }) {
-  if (incognito) return 'No comments in a private window.';
-  if (!pageAddress(url)) return 'Comments work only on web pages.';
-  return null;
+/** Why a page gets no tool before anyone is asked anything, as { reason, text }, or null. */
+export function pressProblem({ url, pendingUrl, incognito }) {
+  if (incognito) return { reason: 'private-window', text: 'No comments in a private window.' };
+  if (pageAddress(url)) return null;
+  if (!url && pageAddress(pendingUrl)) return { reason: 'not-loaded-yet', text: 'This page has not started to load yet. Try again in a moment.' };
+  return { reason: 'not-a-web-page', text: 'Comments work only on web pages.' };
 }
+
+const DOING = {
+  sites: 'waiting for the helper on this Mac', address: 'waiting for the page to answer', password: 'looking for a password field',
+  'own-tool': 'looking for the page\'s own comment tool', 'page-script': 'putting the tool into the page', prepare: 'putting the tool into the page',
+  tool: 'putting the tool into the page', show: 'showing the tool', select: 'starting your comment', close: 'taking the tool away',
+};
+export const waitingLine = (step) => `Still ${step === 'close' ? 'closing' : 'opening'} comments: ${DOING[step] ?? 'starting'}.`;
+export const tooSlowLine = (step, ms) => `Comments gave up after ${Math.round(ms / 1000)} s of ${DOING[step]}. Try again, or reload the page.`;
 
 /**
  * What a message from a page's tool may ask of the host, or { error }. `sender` is the browser's word for who sent it,
@@ -53,6 +62,7 @@ export function endedMarkers(stored, now) {
 }
 
 export const HAS_PASSWORD = 'this page has a password field';
+export const HAS_HIDDEN_PASSWORD = 'this page has a hidden password field, one you cannot see';
 
 /**
  * Why a page gets no tool and sends nothing, from the search for a masked field in each of its frames, or null. The top
@@ -62,6 +72,7 @@ export function passwordProblem(frames, documentId) {
   const unchecked = 'this page could not be checked for a password field. Try again';
   if (!frames?.some((frame) => frame.frameId === 0 && frame.documentId === documentId)) return unchecked;
   if (frames.some(({ result }) => result === true)) return HAS_PASSWORD;
+  if (frames.some(({ result }) => result === 'hidden')) return HAS_HIDDEN_PASSWORD;
   return frames.every(({ result }) => result === false) ? null : unchecked;
 }
 

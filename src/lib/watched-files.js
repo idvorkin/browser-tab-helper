@@ -12,6 +12,7 @@ export const WATCHED_FILES = [
   'src/lib/beside.js',
   'src/lib/block-list.js',
   'src/lib/card.js',
+  'src/lib/comment-log.js',
   'src/lib/comment-tool.js',
   'src/lib/comments.js',
   'src/lib/controls.js',

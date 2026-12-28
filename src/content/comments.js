@@ -229,9 +229,9 @@
   globalThis.browserTabHelperComments = {
     async prepare(names) {
       const there = document.getElementById(HOST_ID);
-      if (there) return there === host ? { ok: false, open: true } : { ok: false, error: RELOAD };
+      if (there) return there === host ? { ok: false, open: true } : { ok: false, error: RELOAD, reason: 'old-tool' };
       // The browser's own viewer draws it, and what is selected there cannot be read from here.
-      if (document.contentType === 'application/pdf') return { ok: false, error: 'Comments do not work on a PDF.' };
+      if (document.contentType === 'application/pdf') return { ok: false, error: 'Comments do not work on a PDF.', reason: 'pdf' };
       chrome.storage.onChanged.removeListener(onChanged); // From a try that got no further.
       const stored = await chrome.storage.local.get(null);
       // From an earlier opening, and maybe sent or discarded in another tab since.

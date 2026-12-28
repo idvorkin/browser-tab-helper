@@ -6,8 +6,9 @@
  * null however much else is selected. Masked means type=password, autocomplete naming a password, or a field masked
  * with CSS, as sites do to stop browsers offering to save it. This errs towards returning nothing.
  *
- * R11: with want = 'masked', whether there is a masked field anywhere in this frame, open shadow roots included, true or
- * false. Shown or hidden makes no difference. In one function, so that both rules mean the same fields.
+ * R11: with want = 'masked', whether there is a masked field anywhere in this frame, open shadow roots included: true,
+ * 'hidden' when a person can see none of them, or false. A hidden one refuses the page just the same; the difference is
+ * only what the refusal says. In one function, so that both rules mean the same fields.
  */
 export function readSelection(doc, want) {
   doc ??= document;
@@ -20,9 +21,24 @@ export function readSelection(doc, want) {
   if (want === 'masked') {
     // Only fields: the CSS is inherited, and masked text that nobody types is no password field.
     const FIELDS = 'input,textarea,select,[contenteditable],[autocomplete]';
-    const search = (root) => [...root.querySelectorAll(FIELDS)].some(isMasked)
-      || [...root.querySelectorAll('*')].some((el) => el.shadowRoot && search(el.shadowRoot));
-    return search(doc);
+    const search = (root) => [
+      ...[...root.querySelectorAll(FIELDS)].filter(isMasked),
+      ...[...root.querySelectorAll('*')].flatMap((el) => (el.shadowRoot ? search(el.shadowRoot) : [])),
+    ];
+    // Any doubt says that it can be seen.
+    const isUnseen = (el) => {
+      if (el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false) return true;
+      const box = el.getBoundingClientRect?.();
+      if (!box) return false;
+      if (box.width < 2 || box.height < 2) return true;
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      if (x < 0 || y < 0 || x >= doc.defaultView.innerWidth || y >= doc.defaultView.innerHeight) return false;
+      // Under something else, as where a sign-in page keeps it behind the box for the name.
+      const top = el.getRootNode().elementFromPoint(x, y);
+      return Boolean(top) && top !== el && !top.contains(el) && top.control !== el;
+    };
+    const found = search(doc);
+    return found.length > 0 && (found.every(isUnseen) ? 'hidden' : true);
   }
 
   let active = doc.activeElement;
