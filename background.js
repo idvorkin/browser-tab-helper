@@ -669,16 +669,24 @@ async function closeBecause(tabId, documentId, reason) {
 }
 
 let makingRecorder = null;
-async function makeRecorder() {
-  if (await chrome.offscreen.hasDocument()) return;
-  await chrome.offscreen.createDocument({ url: 'src/page/recorder.html', reasons: ['USER_MEDIA'], justification: 'Records what you say after you press Talk.' });
+/**
+ * The recorder's document, open from the browser's start so that Talk need not wait for it. The browser may close it, so
+ * the tick and a press each open it again. One at a time: the browser refuses a second.
+ */
+function keepRecorder() {
+  makingRecorder ??= (async () => {
+    if (await chrome.offscreen.hasDocument()) return;
+    await chrome.offscreen.createDocument({ url: 'src/page/recorder.html', reasons: ['USER_MEDIA'], justification: 'Records what you say after you press Talk.' });
+  })().finally(() => { makingRecorder = null; });
+  return makingRecorder;
 }
+// One that does not open here is tried again at the next tick, and a press says so.
+const keepRecorderQuietly = () => { keepRecorder().catch(() => {}); };
 
 /** Lets this one document of a page use the microphone for one recording. The first time, a tab asks for it. */
 async function openRecorder(documentId) {
   try {
-    makingRecorder ??= makeRecorder().finally(() => { makingRecorder = null; });
-    await makingRecorder;
+    await keepRecorder();
     const { granted } = await chrome.runtime.sendMessage({ type: 'recorder-allow', documentId });
     if (granted) return { ok: true };
   } catch {
@@ -1041,6 +1049,7 @@ async function reopenListAfterReload() {
 chrome.alarms.onAlarm.addListener(async ({ name }) => {
   if (name === MARKERS_ALARM) await endMarkers();
   if (name !== TICK_ALARM) return;
+  keepRecorderQuietly();
   connectHost();
   handOver();
   await reloadIfChanged();
@@ -1058,6 +1067,7 @@ chrome.runtime.onInstalled.addListener(async () => {
 });
 
 async function start() {
+  keepRecorderQuietly();
   if (!(await chrome.alarms.get(TICK_ALARM))) {
     await chrome.alarms.create(TICK_ALARM, { periodInMinutes: 0.5 });
   }

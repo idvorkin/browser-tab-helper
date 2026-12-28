@@ -177,10 +177,17 @@
     }
     const port = chrome.runtime.connect({ name: 'recorder' });
     let level = null;
+    // It records before this is asked to start. What comes until then waits, since the tool only listens from there on.
+    let early = [];
     const recorder = {
       state: 'inactive', mimeType: '', onstart: null, ondataavailable: null, onstop: null,
       level: () => level,
-      start: () => { recorder.state = 'recording'; port.postMessage({ do: 'start' }); },
+      start: () => {
+        recorder.state = 'recording';
+        const held = early;
+        early = null;
+        held.forEach(hear);
+      },
       stop: () => { port.postMessage({ do: 'stop' }); },
       close: () => port.disconnect(),
     };
@@ -189,6 +196,14 @@
       recorder.state = 'inactive';
       recorder.onstop?.();
     };
+    const hear = (message) => {
+      // The other document has a clock of its own; the time of day is the same in both.
+      if (message.started) recorder.onstart?.({ timeStamp: performance.now() - (Date.now() - message.started) });
+      if (message.chunk) recorder.ondataavailable?.({ data: new Blob([Uint8Array.from(atob(message.chunk), (c) => c.charCodeAt(0))]) });
+      if (message.ended && recorder.state === 'recording') tellBriefly('The recording stopped by itself. What you said until then is kept: press Send.');
+      if (message.stopped || message.ended) stopped();
+    };
+    const take = (message) => (early ? early.push(message) : hear(message));
     return new Promise((done, fail) => {
       port.onMessage.addListener((message) => {
         if (message.ready) {
@@ -197,15 +212,11 @@
         }
         if (message.error) fail(new Error(message.error));
         if ('level' in message) level = message.level;
-        // The other document has a clock of its own; the time of day is the same in both.
-        if (message.started) recorder.onstart?.({ timeStamp: performance.now() - (Date.now() - message.started) });
-        if (message.chunk) recorder.ondataavailable?.({ data: new Blob([Uint8Array.from(atob(message.chunk), (c) => c.charCodeAt(0))]) });
-        if (message.stopped) stopped();
+        if (message.started || message.chunk || message.stopped) take(message);
       });
       port.onDisconnect.addListener(() => {
         fail(new Error('the recorder ended'));
-        if (recorder.state === 'recording') tellBriefly('The recording stopped by itself. What you said until then is kept: press Send.');
-        stopped();
+        take({ ended: true });
       });
     });
   };
@@ -280,9 +291,8 @@
       chrome.storage.onChanged.addListener(onChanged);
       host = document.createElement('div');
       host.id = HOST_ID;
-      // Not selectable: a page can read what is selected, and this may be an answer.
       // Important: or the page's own rules could hide it, or put its Send under a click meant for something else.
-      host.style.cssText = ['all: initial', 'position: absolute', 'top: 0', 'left: 0', 'z-index: 2147483647', '-webkit-user-select: none', 'user-select: none']
+      host.style.cssText = ['all: initial', 'position: absolute', 'top: 0', 'left: 0', 'z-index: 2147483647']
         .map((rule) => `${rule} !important`).join('; ');
       root = host.attachShadow({ mode: 'closed' });
       root.addEventListener('focusin', lookEditable);

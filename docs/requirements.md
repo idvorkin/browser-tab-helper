@@ -228,6 +228,9 @@ own thread. The answers show beside the page.
   server, each beside what you pointed at. They do not show while you speak, unlike on the blog.
   - The microphone is the extension's. The first press opens a tab that asks for it, once. No site is ever asked or
     given one.
+  - Recording starts as soon as the microphone is open, and waits for nothing else. The hidden page that records is open
+    from the browser's start, and within 30 seconds again if the browser closes it. It lists the microphones when it
+    opens, which opens none.
 - Escape closes the box in front and keeps its words. It does not also reach the page.
 - It is the same tool the blog uses (`annotate.js`), packed with the extension. There is no second one. The packed copy
   names the commit it came from. Its comments and its default server address are taken out, and nothing else is changed.
@@ -259,8 +262,8 @@ own thread. The answers show beside the page.
 - A recording holds the sound, the page's title and address, and the trace: for each thing the pointer was over, its tag,
   the heading above it and the first 160 characters of its text. So text you only passed over goes too. No id and no
   file name does. On a feed reader the article's original address is in the title.
-- The microphone is on only between Talk and Stop. It goes off when the tool, the tab or the page goes, and nothing of
-  that recording is sent.
+- The microphone is on only between Talk and Stop, though the hidden page that records is always open. It goes off when the
+  tool, the tab or the page goes, and nothing of that recording is sent.
 - The address goes without its `#` part, a user name or password, and its whole query. The only exception is a short
   list of sites whose query says which page it is, such as a video's id, and there only the listed names stay. Anything
   not on the list is dropped, so nobody has to guess what looks like a login. A secret in the path or the title cannot
@@ -272,13 +275,12 @@ own thread. The answers show beside the page.
   moment you send. It cannot press Send. **The block list is the real protection:** list every site that must not
   know what you write about it.
 - **It can also search what the tool shows.** `window.find` looks inside a closed shadow root in Chromium, though not in
-  WebKit. It hands over no text, but it says whether a guess is there, so a page set on it could spell out an answer or a
-  saved comment letter by letter while that box is open. It finds nothing in a closed box.
+  WebKit. A match is selected, and a page can stretch a selection and read it. So a page set on it can read everything an open
+  box shows, answers and saved comments included, with nothing selected by you. It finds nothing in a closed box.
 - Otherwise the page finds nothing: not the saved comments, not a closed draft, not the answers. The tool draws in a
   closed shadow root and keeps its words in the extension's own storage, never the site's. That storage is on this Mac,
   in the browser's profile, until the comment is sent or discarded.
-- The tool's text cannot be selected, because a page can read a selection. An answer has a **Copy** button instead, which
-  says so where a page allows no copying.
+- The tool's text selects and copies like any other text, so a page can read what you select there too. That is accepted.
 - For each page something was sent from, a marker with that page's address is kept, so that its answers can be read
   later. It ends 30 days after the last Send from there, and the answers then show again after the next Send. Words not
   yet sent never expire.
@@ -406,13 +408,15 @@ own thread. The answers show beside the page.
   - a click in the note box puts the cursor there, text inserted as dictation does lands in it, Escape closes it, and
     the page hears none of those keys,
   - words typed and not sent are there after a second press, and after a reload,
-  - a script in the page finds neither a saved note nor an answer in the document, the site's storage, `window` or a
-    selection (what is in the box with the cursor, and what `window.find` confirms, are the exceptions named under
-    Privacy),
+  - a script in the page finds neither a saved note nor an answer in the document, the site's storage or `window` (what is
+    in the box with the cursor, what is selected in the tool, and what `window.find` reaches are the exceptions named
+    under Privacy),
+  - a double click in an answer selects the word,
   - nothing is put into a blocked site, a private window, a page with its own tool, or a page with a password field: plain,
     hidden, in an open shadow root, in a frame of the same site and of another,
-  - Talk with a pretend microphone: the first press opens the tab that asks, Stop sends nothing, Send sends one recording
-    with no query and no element's id, and the site itself has been granted no microphone,
+  - Talk with a pretend microphone: the recorder's page is there before any press and again after it was closed, the
+    microphone opens at the press and not before, recording starts before the meter, the first press opens the tab that
+    asks, Stop sends nothing, Send sends one recording with no query and no element's id, and the site itself has been granted no microphone,
   - a password field that comes while the tool is open: Send sends nothing, the tool goes and says why, and the words are
     there once the field is gone.
 - A marker older than 30 days goes, and a newer one and every unsent word stay.

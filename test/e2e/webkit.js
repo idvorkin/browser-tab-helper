@@ -89,12 +89,9 @@ try {
   const read = await ev(`calls.filter(c=>c.ask==='read').at(-1)`);
   is('reading names the page without its query', readRequest(toolRequest(read, sender, true).what).path.includes('tok3n'), false);
   is('the answer is in the panel', await ev(`${R}.querySelector('#blog-annot-chat').textContent.includes('the zebra answer')`), true);
-  is('the answer cannot be selected', await ev(`(()=>{const n=[...${R}.querySelectorAll('#blog-annot-chat *')].find(e=>!e.children.length&&e.textContent.includes('zebra'));const s=getComputedStyle(n);return s.webkitUserSelect||s.userSelect})()`), 'none');
-  await ev(`Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async t=>{window.copied=t}}})&&1`);
-  await ev(`${R}.querySelector('.bac-copy').scrollIntoView()`);
-  const [cx, cy] = await ev(`(()=>{const r=${R}.querySelector('.bac-copy').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
-  await v.click(cx, cy); await sleep(150);
-  is('Copy on the answer', [await ev('window.copied'), await ev(`${R}.querySelector('.bac-copy').textContent`)], ['the zebra answer', 'Copied']);
+  const [ax, ay] = await ev(`(()=>{const n=[...${R}.querySelectorAll('#blog-annot-chat *')].find(e=>!e.children.length&&e.textContent.includes('zebra'));n.scrollIntoView();const r=document.createRange();r.setStart(n.firstChild,4);r.setEnd(n.firstChild,9);const b=r.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2]})()`);
+  await v.click(ax, ay, { clickCount: 2 }); await sleep(100);
+  is('a double click selects a word of the answer', await ev(`(()=>{const s=getSelection();const [r]=s.getComposedRanges?.({shadowRoots:[${R}]})??[];return r?r.startContainer.textContent.slice(r.startOffset,r.endOffset).trim():null})()`), 'zebra');
   is('the page cannot find it', [await ev(`document.documentElement.innerText.includes('zebra')`), await ev(`window.find('zebra',false,false,true)`), await ev(`document.getElementById('browser-tab-helper-comments').shadowRoot`)], [false, false, null]);
   is('the tool asked the site for nothing', hits.filter((h) => h !== '/favicon.ico'), []);
   is('a blocked site', siteProblem(page, { ok: true, sites: ['127.0.0.1'] }), 'this site is on the block list');
