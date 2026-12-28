@@ -188,7 +188,7 @@ AppleScript for the title and URL, and say to run `node tools/host.js install`.
 
 Right-click the page, or the toolbar icon, and choose **Comment on this page**. Or highlight words, right-click them and
 choose **Comment on “…”** to start with those. Highlight words, write, press **Send**, and the comment
-goes to your agent's chat, on that page's own thread. The answers show under **Chat** in the corner. Choose it again to
+goes to your agent's chat, on that page's own thread. The answers show under **Chat** in the corner, one card per question. Choose it again to
 take the tool away; what you typed is kept. **Talk** records what you say while you point at things in the page, and **Send**
 sends it. The first time, a tab asks for the microphone: it is for the extension, never for a site. It has no default key: set one at `edge://extensions/shortcuts`.
 

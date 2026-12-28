@@ -180,8 +180,10 @@ test('a send goes on as the page the browser says it is, cut down', async () => 
   assert.deepEqual(await send({ ...NOTE, page_url: 'https://a.test/story?session=tok3n#tok3n', extra: 'tok3n' }), { ok: true, messages: [], receipts: {} });
   const [{ askId, ...asked }] = toServer();
   assert.deepEqual(asked, { ask: 'page-chat-send', page_url: 'https://a.test/story', title: 'T', text: 'words', id: 'blog-1234abcd' });
+  await send({ ...NOTE, reply_to: 'pc-policy01' });
+  assert.equal(toServer()[1].reply_to, 'pc-policy01', 'a follow-up names its question');
   await send({ ask: 'read', page: 'https://a.test/story?session=tok3n', after: 'm1' });
-  assert.deepEqual({ ...toServer()[1], askId: 0 }, { ask: 'page-chat-read', page: 'https://a.test/story', after: 'm1', askId: 0 });
+  assert.deepEqual({ ...toServer()[2], askId: 0 }, { ask: 'page-chat-read', page: 'https://a.test/story', after: 'm1', askId: 0 });
 });
 
 // Source: the request that in a feed reader a comment carries the article, its original link too.

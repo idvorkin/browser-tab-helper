@@ -274,9 +274,11 @@ test('sending and reading are messages to the extension, and a cut-off tool says
   await it.open();
   const way = it.context.annotateTransport;
   await way.send({ page_url: 'https://a.test/story', title: 'T', text: 'w', id: 'i' });
+  await way.send({ page_url: 'https://a.test/story', title: 'T', text: 'w', id: 'i', reply_to: 'q' });
   await way.read({ page: 'https://a.test/story', after: 'm' });
   assert.deepEqual(it.state.sent.map((m) => ({ ...m })), [
     { type: 'page-comment', ask: 'send', page_url: 'https://a.test/story', title: 'T', text: 'w', id: 'i' },
+    { type: 'page-comment', ask: 'send', page_url: 'https://a.test/story', title: 'T', text: 'w', id: 'i', reply_to: 'q' },
     { type: 'page-comment', ask: 'read', page: 'https://a.test/story', after: 'm' },
   ]);
   it.context.chrome.runtime.id = undefined;
@@ -285,7 +287,7 @@ test('sending and reading are messages to the extension, and a cut-off tool says
   assert.match(out.error, /reload this page/i);
   assert.equal(out.unknown, undefined, 'it did not go');
   assert.match(it.state.said(), /^The Helper was updated\. Reload this page/, 'and the page says it plainly, not only the tool');
-  assert.equal(it.state.sent.length, 2);
+  assert.equal(it.state.sent.length, 3);
   assert.throws(() => way.storage.setItem('draft', 'words'), /reload this page/i);
   assert.match(it.state.said(), /reload this page/i);
   it.context.chrome.runtime.id = 'ours';
