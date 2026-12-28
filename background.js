@@ -2,7 +2,7 @@
 import { ALIAS_RULES } from './src/data/aliases.js';
 import { besidePlan } from './src/lib/beside.js';
 import { boundShortcuts, buildCard, COMMAND_ACTIONS } from './src/lib/card.js';
-import { COMMENT_PAGE, HAS_PASSWORD, endedMarkers, passwordProblem, pressProblem, siteProblem, toolRequest } from './src/lib/comment-tool.js';
+import { COMMENT_PAGE, COMMENT_SELECTION, HAS_PASSWORD, endedMarkers, passwordProblem, pressProblem, siteProblem, toolRequest } from './src/lib/comment-tool.js';
 import { COMMENT_ACTIONS, noAnswer } from './src/lib/comments.js';
 import { findControl, keyEvents, numberControls } from './src/lib/controls.js';
 import { compileRules, decideCard, duplicateGroups, liveMutes, MUTE_MS, redundantCount } from './src/lib/duplicates.js';
@@ -326,6 +326,9 @@ function prepareComments(names) {
 function showComments() {
   return globalThis.browserTabHelperComments.show();
 }
+function commentOnSelection() {
+  return globalThis.browserTabHelperComments.comment();
+}
 function closeComments(why) {
   // Absent once the extension has reloaded, or when an element of the page has that name.
   return globalThis.browserTabHelperComments?.close?.(why) ?? { ok: true };
@@ -359,8 +362,11 @@ function changeOpenComments(change) {
 const rememberOpen = (documentId, doc) => changeOpenComments((docs) => ({ ...docs, [documentId]: doc }));
 const forgetOpen = (isGone) => changeOpenComments((docs) => Object.fromEntries(Object.entries(docs).filter(([id, doc]) => !isGone(id, doc))));
 
-/** Puts the tool into the page, or takes it away. What to say on the icon, or null. */
-async function toggleComments(tab) {
+/**
+ * Puts the tool into the page, or takes it away. With `onSelection` it stays, and a comment starts on the text selected
+ * there. What to say on the icon, or null.
+ */
+async function toggleComments(tab, onSelection) {
   const problem = pressProblem(tab);
   if (problem) return problem;
 
@@ -378,6 +384,7 @@ async function toggleComments(tab) {
   if (Object.values(docs).some((doc) => doc.tabId === tab.id && doc.origin === origin)) {
     const { documentId } = await whichDocument();
     if (docs[documentId]?.tabId === tab.id) {
+      if (onSelection) return (await runIn(documentId, { func: commentOnSelection }))?.error ?? null;
       const out = await runIn(documentId, { func: closeComments });
       if (out?.error) return out.error;
       await forgetOpen((id) => id === documentId);
@@ -415,15 +422,15 @@ async function toggleComments(tab) {
   const shown = await run({ func: showComments });
   if (!shown?.ok) return shown?.error ?? 'The comment tool did not start on this page.';
   await rememberOpen(documentId, doc);
-  return null;
+  return onSelection ? (await run({ func: commentOnSelection }))?.error ?? null : null;
 }
 
 const pressing = new Set();
-async function pressComments(tab) {
+async function pressComments(tab, onSelection = false) {
   if (pressing.has(tab.id)) return;
   pressing.add(tab.id);
   try {
-    const note = await toggleComments(tab);
+    const note = await toggleComments(tab, onSelection);
     if (note) await noteOnIcon(tab.id, note);
   } catch {
     // The browser's own words quote the page's address.
@@ -480,7 +487,9 @@ async function endMarkers() {
 }
 
 chrome.contextMenus.onClicked.addListener(({ menuItemId }, tab) => {
-  if (menuItemId === COMMENT_PAGE && tab) pressComments(tab);
+  if (!tab) return;
+  if (menuItemId === COMMENT_PAGE) pressComments(tab);
+  if (menuItemId === COMMENT_SELECTION) pressComments(tab, true);
 });
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
@@ -856,7 +865,8 @@ chrome.runtime.onStartup.addListener(() => {});
 chrome.runtime.onInstalled.addListener(async () => {
   // Chrome keeps the entry between runs of the worker.
   await chrome.contextMenus.removeAll();
-  chrome.contextMenus.create({ id: COMMENT_PAGE, title: 'Comment on this page', contexts: ['action'] });
+  chrome.contextMenus.create({ id: COMMENT_PAGE, title: 'Comment on this page', contexts: ['action', 'page'] });
+  chrome.contextMenus.create({ id: COMMENT_SELECTION, title: 'Comment on “%s”', contexts: ['selection'] });
 });
 
 async function start() {

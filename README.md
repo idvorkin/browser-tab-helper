@@ -1,4 +1,4 @@
-# Browser tab helper
+# IG Web Helper
 
 A Microsoft Edge extension (Manifest V3, plain JavaScript modules, no build step, no runtime dependencies) that:
 
@@ -186,7 +186,8 @@ AppleScript for the title and URL, and say to run `node tools/host.js install`.
 
 ## Comment on any page
 
-Right-click the toolbar icon and choose **Comment on this page**. Highlight words, write, press **Send**, and the comment
+Right-click the page, or the toolbar icon, and choose **Comment on this page**. Or highlight words, right-click them and
+choose **Comment on “…”** to start with those. Highlight words, write, press **Send**, and the comment
 goes to your agent's chat, on that page's own thread. The answers show under **Chat** in the corner. Choose it again to
 take the tool away; what you typed is kept. It has no default key: set one at `edge://extensions/shortcuts`.
 

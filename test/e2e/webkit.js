@@ -15,7 +15,7 @@ if (!globalThis.Bun?.WebView) {
 }
 const file = (path) => readFileSync(fileURLToPath(new URL(`../../${path}`, import.meta.url)), 'utf8');
 const stub = `(()=>{const L=[];const held=JSON.parse(sessionStorage.getItem('held')||'{}');const keep=()=>sessionStorage.setItem('held',JSON.stringify(held));
-window.calls=[];window.held=held;window.answers=[];window.chrome={runtime:{id:'x',sendMessage:async m=>{calls.push(m);return window.reply||{ok:true,messages:m.ask==='read'?answers:[],receipts:{}}}},
+window.calls=[];window.held=held;window.answers=[];window.chrome={runtime:{id:'x',getManifest:()=>({name:'IG Web Helper'}),sendMessage:async m=>{calls.push(m);return window.reply||{ok:true,messages:m.ask==='read'?answers:[],receipts:{}}}},
 storage:{local:{get:async()=>structuredClone(held),set:async v=>{if(window.full)throw Error('quota');Object.assign(held,v);keep()},remove:async k=>{if(window.full)throw Error('quota');delete held[k];keep()}},onChanged:{addListener:f=>L.push(f),removeListener:()=>{}}}}})()`;
 const html = `<!doctype html><meta charset=utf-8><title>A title</title><body style="margin:40px"><main><p id=p style="font:20px sans-serif">The quick brown fox jumps over it.</p></main>
 <script nonce=x>window.keys=[];window.clicks=0;document.addEventListener('keydown',e=>{keys.push(e.key);if(e.key==='j')document.body.dataset.jumped=1});document.addEventListener('click',()=>clicks++);
