@@ -267,6 +267,28 @@ own thread. The answers show beside the page.
   goes for a file that cannot be read, has an entry that is not a site's name, or is empty: when in doubt, off.
 - On a blocked site a press puts nothing in the page. The icon shows it for a moment, and why is in its tooltip.
 
+**A page with a password field**
+
+- The tool never starts on a page that has a password field, and nothing is sent or read from one. The block list needs
+  your upkeep; this does not.
+- A password field is what R7 calls a masked field: `type=password`, `autocomplete` containing `password`, or a field masked
+  with `-webkit-text-security`. One is enough, in the page, in an open shadow root, or in any frame the extension may look
+  into, another site's included. It asks for no new permission.
+- **A hidden one counts too.** A login form that is closed now can open without anything else changing, and a page can hide
+  one in more ways than a check can know. The price: a site that keeps a closed login form in every page gets no tool.
+- It is checked at the press, before anything is put in the page, and again just before each send and each reading of the
+  answers, since a login form can come later. Between those, a tool that is open stays.
+- At a press, the icon shows it for a moment, and why is in its tooltip, as on a blocked site.
+- With the tool open, that send or reading does not go out, and the tool closes. A notice in the corner says why for some
+  seconds, and so does the icon. Words not sent are kept, and are there when the tool next opens on that page. When they
+  cannot be kept, the tool stays open and sends nothing.
+- When the page cannot be checked in 3 seconds, nothing starts and nothing is sent. The tool stays, and says to try again.
+- The check runs in the extension's own script world, so the page's scripts cannot change its answer. They can still draw a
+  field that is none of the three.
+- **Not covered:** a closed shadow root; a frame the browser keeps extensions out of, such as a `data:` address or another
+  extension's; a password field shown as plain text without `autocomplete`; a login that asks for the name first and the
+  password on the next page; a one-time code or card number. The host cannot check any of this, unlike the block list.
+
 **Edge cases**
 
 - Only `http:` and `https:` pages. The browser's own pages, the add-on store, PDFs and `file:` pages say it cannot work
@@ -301,7 +323,10 @@ own thread. The answers show beside the page.
   - words typed and not sent are there after a second press, and after a reload,
   - a script in the page finds neither a saved note nor an answer in the document, the site's storage, `window` or a
     selection (what is in the box with the cursor is the exception named under Privacy),
-  - nothing is put into a blocked site, a private window, or a page with its own tool.
+  - nothing is put into a blocked site, a private window, a page with its own tool, or a page with a password field: plain,
+    hidden, in an open shadow root, in a frame of the same site and of another,
+  - a password field that comes while the tool is open: Send sends nothing, the tool goes and says why, and the words are
+    there once the field is gone.
 - A marker older than 30 days goes, and a newer one and every unsent word stay.
 - By hand in Edge: whether a page can find or read the tool's saved text through the browser's search or selection, dictation
   into the note box and the chat box, Escape after dictation, and one real comment and answer.

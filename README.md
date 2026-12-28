@@ -208,6 +208,9 @@ part and without its query, except the names listed in `src/data/page-query.js` 
 private window. A page set on it can read what you type into the tool while you type it, so put every site that must
 not know on the block list.
 
+It also never starts on a page with a password field, hidden ones and those in frames included, and sends nothing from one.
+If a login form appears later, the next Send does not go out: the tool closes, says why, and keeps your words.
+
 The tool is the blog's own, packed in `src/vendor/annotate.js`. To take a newer one:
 `node tools/update-annotate.js <blog checkout> [commit]`.
 
