@@ -325,6 +325,28 @@ test('selection: a field masked with CSS is never read', () => {
   assert.equal(readSelection(styledDoc(masked(), '')), 'secret', 'an engine without the property');
 });
 
+/** A document of these elements, for the search through all of it. */
+const pageOf = (elements, security = 'none') => {
+  const root = (all) => ({ querySelectorAll: (selector) => (selector === '*' ? all : all.filter(({ tagName }) => tagName === 'INPUT' || tagName === 'TEXTAREA')) });
+  const inside = (el) => ({ ...el, shadowRoot: el.shadowElements ? root(el.shadowElements.map(inside)) : null });
+  return { ...styledDoc(null, security), ...root(elements.map(inside)) };
+};
+
+test('masked fields: one anywhere counts, focused or not, and in open shadow roots within each other', () => {
+  const has = (elements, security) => readSelection(pageOf(elements, security), 'masked');
+  const password = { tagName: 'INPUT', type: 'password' };
+  const plain = { tagName: 'INPUT', type: 'text' };
+  const auto = { ...plain, getAttribute: (name) => (name === 'autocomplete' ? 'New-Password' : null) };
+  assert.equal(has([]), false);
+  assert.equal(has([plain, { tagName: 'P' }]), false);
+  assert.equal(has([plain, password]), true);
+  assert.equal(has([auto]), true);
+  assert.equal(has([plain], 'disc'), true);
+  assert.equal(has([{ tagName: 'P' }], 'disc'), false, 'masked text that is no field');
+  assert.equal(has([{ tagName: 'X-A', shadowElements: [{ tagName: 'X-B', shadowElements: [password] }] }]), true);
+  assert.equal(has([{ tagName: 'X-A', shadowElements: [plain] }]), false);
+});
+
 test('the 504 says whether the extension ever took the command', async (t) => {
   const quiet = await start(t, { answerTimeoutMs: 20, pollHoldMs: 5 });
   const nobody = await ask(quiet.port, { cmd: 'tabs' });

@@ -58,8 +58,10 @@ const chrome = {
       const kind = what.files?.[0] ?? (what.world === 'MAIN' ? 'main-probe' : what.func.name);
       world.scripts.push({ kind, target: what.target, args: what.args });
       const result = { 'main-probe': world.page.own ?? false, whereAmI: world.page.href ?? world.tabs.get(what.target.tabId)?.url }[kind]
-        ?? world.page.results?.[kind] ?? { ok: true };
-      return [{ frameId: 0, documentId: here, result }];
+        ?? (kind in (world.page.results ?? {}) ? world.page.results[kind] : kind === 'readSelection' ? false : { ok: true });
+      const frames = [{ frameId: 0, documentId: here, result }];
+      if (what.target.allFrames) frames.push(...(world.page.frames ?? []).map((inFrame, at) => ({ frameId: at + 5, documentId: `frame${at}`, result: inFrame })));
+      return what.target.allFrames && world.page.hangs ? new Promise(() => {}) : frames;
     },
   },
 };
@@ -102,9 +104,9 @@ test('a press puts the tool into that one document, and the command does the sam
   for (const go of [press, async () => { chrome.commands.onCommand.fire('comment-page', world.tabs.get(7)); await settle(); }]) {
     await start({ url: 'https://news.ycombinator.com/item?id=1' });
     await go();
-    assert.deepEqual(kinds(), ['whereAmI', 'main-probe', 'src/content/comments.js', 'prepareComments', 'src/vendor/annotate.js', 'showComments']);
-    for (const { target } of world.scripts.slice(1)) assert.deepEqual(target, { tabId: 7, documentIds: ['doc1'] });
-    assert.deepEqual(world.scripts[3].args, [['id']]);
+    assert.deepEqual(kinds(), ['whereAmI', 'readSelection', 'main-probe', 'src/content/comments.js', 'prepareComments', 'src/vendor/annotate.js', 'showComments']);
+    for (const { target } of world.scripts.slice(2)) assert.deepEqual(target, { tabId: 7, documentIds: ['doc1'] });
+    assert.deepEqual(world.scripts[4].args, [['id']]);
     assert.deepEqual(toServer(), [], 'nothing is sent or read by a press');
   }
 });
@@ -119,7 +121,7 @@ test('a second press takes it away, whatever the host says by then', async () =>
   world.scripts = [];
   world.host = () => SITES;
   await press();
-  assert.equal(kinds().length, 6, 'and a third puts it back');
+  assert.equal(kinds().length, 7, 'and a third puts it back');
 });
 
 test('after the tab moved on, a press is a first one, with every check before anything runs there', async () => {
@@ -127,7 +129,7 @@ test('after the tab moved on, a press is a first one, with every check before an
   await press();
   Object.assign(world, { scripts: [], page: { documentId: 'doc2' } });
   await press();
-  assert.equal(kinds().join(), 'whereAmI,whereAmI,main-probe,src/content/comments.js,prepareComments,src/vendor/annotate.js,showComments');
+  assert.equal(kinds().join(), 'whereAmI,whereAmI,readSelection,main-probe,src/content/comments.js,prepareComments,src/vendor/annotate.js,showComments');
   Object.assign(world, { scripts: [], page: { documentId: 'doc3' } });
   world.tabs.get(7).url = 'https://work.example/';
   await press();
@@ -146,6 +148,7 @@ test('after Back, the tool of the earlier page still works, and a press there ta
   await press();
   assert.deepEqual(kinds(), ['whereAmI', 'closeComments']);
   assert.equal((await send(NOTE)).ok, false, 'gone here');
+  world.page = { documentId: 'doc2' };
   assert.equal((await send(NOTE, { documentId: 'doc2' })).ok, true, 'and still there');
   assert.equal((await send(NOTE, { documentId: 'doc2', tab: { ...world.tabs.get(7), id: 8 } })).ok, false, 'but only in its own tab');
 });
@@ -208,7 +211,7 @@ test('a page that moved on to a blocked site during the check gets nothing', asy
 test('a page with its own comment tool keeps it, and a page that refuses scripts says so without its address', async () => {
   await start({ page: { own: true } });
   await press();
-  assert.deepEqual(kinds(), ['whereAmI', 'main-probe']);
+  assert.deepEqual(kinds(), ['whereAmI', 'readSelection', 'main-probe']);
   assert.match(world.titles[0].title, /its own/);
   await start({ page: { refuses: true } });
   await press();
@@ -266,6 +269,72 @@ test('a site blocked since the press sends and reads nothing more', async () => 
   world.host = () => ({ ok: false, error: 'there is no block list yet' });
   assert.match((await send(NOTE)).error, /no block list/);
   assert.deepEqual(toServer(), []);
+});
+
+test('a page with a password field, in any frame, gets nothing put into it', async () => {
+  for (const page of [{ results: { readSelection: true } }, { frames: [false, true] }]) {
+    await start({ page });
+    await press();
+    assert.deepEqual(kinds(), ['whereAmI', 'readSelection']);
+    assert.deepEqual(world.scripts[1].target, { tabId: 7, allFrames: true });
+    assert.match(world.titles[0].title, /password field/);
+    assert.equal((await send(NOTE)).ok, false);
+  }
+});
+
+test('a page that cannot be checked for one gets nothing either', async () => {
+  for (const page of [{ results: { readSelection: null } }, { frames: [null] }, { documentOf: () => (world.scripts.length ? 'doc2' : 'doc1') }]) {
+    await start({ page });
+    await press();
+    assert.deepEqual(kinds(), ['whereAmI', 'readSelection']);
+    assert.match(world.titles[0].title, /could not be checked/);
+  }
+});
+
+test('a password field since the press: nothing goes, the tool closes with the reason, and a later press is a first one', async () => {
+  for (const message of [NOTE, { ask: 'read', page: 'https://a.test/story' }]) {
+    await start();
+    await press();
+    Object.assign(world, { scripts: [], titles: [], page: { frames: [true] } });
+    const out = await send(message);
+    assert.deepEqual([out.ok, out.unknown], [false, undefined]);
+    assert.match(out.error, /password field/);
+    await settle();
+    assert.deepEqual(kinds(), ['readSelection', 'closeComments']);
+    assert.match(world.scripts[1].args[0], /password field/);
+    assert.match(world.titles[0].title, /password field/);
+    assert.deepEqual(toServer(), []);
+    world.page = {};
+    assert.match((await send(NOTE)).error, /not open/);
+    world.scripts = [];
+    await press();
+    assert.equal(kinds().length, 7, 'the field gone, it opens');
+    assert.equal((await send(NOTE)).ok, true);
+  }
+});
+
+test('a tool that cannot keep its words stays open at a password field, and still sends nothing', async () => {
+  await start();
+  await press();
+  Object.assign(world, { titles: [], page: { frames: [true], results: { closeComments: { error: 'Not closed: send it first.' } } } });
+  assert.equal((await send(NOTE)).ok, false);
+  await settle();
+  assert.match(world.titles[0].title, /password field.*Not closed/);
+  assert.match((await send(NOTE)).error, /password field/);
+  await settle();
+  assert.deepEqual(toServer(), []);
+});
+
+test('a page that does not answer the check in time sends nothing, and the tool stays', async () => {
+  await start();
+  await press();
+  Object.assign(world, { scripts: [], page: { hangs: true } });
+  const out = await send(NOTE);
+  assert.match(out.error, /could not be checked/);
+  await settle();
+  assert.deepEqual([kinds(), toServer()], [['readSelection'], []]);
+  world.page = {};
+  assert.equal((await send(NOTE)).ok, true);
 });
 
 test('a page that hurries the reading gets one read at a time', async () => {

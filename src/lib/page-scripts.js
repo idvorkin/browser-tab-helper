@@ -5,15 +5,30 @@
  * R7: the page's selected text, or null. A masked field's selection is never read: when focus is in one, the answer is
  * null however much else is selected. Masked means type=password, autocomplete naming a password, or a field masked
  * with CSS, as sites do to stop browsers offering to save it. This errs towards returning nothing.
+ *
+ * R11: with want = 'masked', whether there is a masked field anywhere in this frame, open shadow roots included, true or
+ * false. Shown or hidden makes no difference. In one function, so that both rules mean the same fields.
  */
-export function readSelection(doc = document) {
+export function readSelection(doc, want) {
+  doc ??= document;
+  const isMasked = (el) => {
+    if (el?.tagName?.toLowerCase() === 'input' && (el.type ?? '').toLowerCase() === 'password') return true;
+    if ((el?.getAttribute?.('autocomplete') ?? '').toLowerCase().includes('password')) return true;
+    const security = el && doc.defaultView?.getComputedStyle?.(el)?.getPropertyValue('-webkit-text-security');
+    return Boolean(security && security !== 'none');
+  };
+  if (want === 'masked') {
+    // Only fields: the CSS is inherited, and masked text that nobody types is no password field.
+    const FIELDS = 'input,textarea,select,[contenteditable],[autocomplete]';
+    const search = (root) => [...root.querySelectorAll(FIELDS)].some(isMasked)
+      || [...root.querySelectorAll('*')].some((el) => el.shadowRoot && search(el.shadowRoot));
+    return search(doc);
+  }
+
   let active = doc.activeElement;
   while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  if (isMasked(active)) return null;
   const tag = active?.tagName?.toLowerCase();
-  if (tag === 'input' && (active.type ?? '').toLowerCase() === 'password') return null;
-  if ((active?.getAttribute?.('autocomplete') ?? '').toLowerCase().includes('password')) return null;
-  const security = active && doc.defaultView?.getComputedStyle?.(active)?.getPropertyValue('-webkit-text-security');
-  if (security && security !== 'none') return null;
 
   // getSelection() does not report text selected inside a field.
   if (tag === 'textarea' || tag === 'input') {

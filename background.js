@@ -2,7 +2,7 @@
 import { ALIAS_RULES } from './src/data/aliases.js';
 import { besidePlan } from './src/lib/beside.js';
 import { boundShortcuts, buildCard, COMMAND_ACTIONS } from './src/lib/card.js';
-import { COMMENT_PAGE, endedMarkers, pressProblem, siteProblem, toolRequest } from './src/lib/comment-tool.js';
+import { COMMENT_PAGE, HAS_PASSWORD, endedMarkers, passwordProblem, pressProblem, siteProblem, toolRequest } from './src/lib/comment-tool.js';
 import { COMMENT_ACTIONS, noAnswer } from './src/lib/comments.js';
 import { findControl, keyEvents, numberControls } from './src/lib/controls.js';
 import { compileRules, decideCard, duplicateGroups, liveMutes, MUTE_MS, redundantCount } from './src/lib/duplicates.js';
@@ -277,6 +277,7 @@ function connectHost() {
 const HOST_SILENT = 'the native host did not answer';
 const HOST_ASK_MS = 19_000; // Inside the 20 s the comment tool waits.
 const NOTE_MS = 6000;
+const PASSWORD_CHECK_MS = 3000;
 const hostAsks = new Map();
 let lastAsk = 0;
 
@@ -325,9 +326,18 @@ function prepareComments(names) {
 function showComments() {
   return globalThis.browserTabHelperComments.show();
 }
-function closeComments() {
+function closeComments(why) {
   // Absent once the extension has reloaded, or when an element of the page has that name.
-  return globalThis.browserTabHelperComments?.close?.() ?? { ok: true };
+  return globalThis.browserTabHelperComments?.close?.(why) ?? { ok: true };
+}
+
+/** Why this document gets no tool and sends nothing, or null. Looks into every frame the browser lets the extension into. */
+async function lookForPassword(tabId, documentId) {
+  // At once, or a frame that never finishes loading would hold it up. What comes later is found at the next send.
+  const looking = chrome.scripting.executeScript({
+    target: { tabId, allFrames: true }, injectImmediately: true, func: readSelection, args: [null, 'masked'],
+  });
+  return passwordProblem(await withTimeout(looking, PASSWORD_CHECK_MS).catch(() => null), documentId);
 }
 
 /**
@@ -388,6 +398,8 @@ async function toggleComments(tab) {
   const { documentId, result: href } = await whichDocument();
   const run = (what) => runIn(documentId, what);
   if (siteProblem(href, sites)) return 'No comments here: this site is on the block list.';
+  const password = await lookForPassword(tab.id, documentId);
+  if (password) return `No comments here: ${password}.`;
   const own = await run({ world: 'MAIN', func: () => typeof window.blogAnnotate?.set === 'function' });
   if (own === true) return 'This page has its own comment tool. Use that one.';
 
@@ -421,6 +433,22 @@ async function pressComments(tab) {
   }
 }
 
+/** Takes the tool away from a page that has got a password field, and says why there and on the icon. */
+async function closeForPassword(tabId, documentId) {
+  if (pressing.has(tabId)) return; // Being taken away already; if not, the next send comes here again.
+  pressing.add(tabId);
+  try {
+    const why = `The comment tool closed: ${HAS_PASSWORD}.`;
+    const [frame] = await chrome.scripting.executeScript({ target: { tabId, documentIds: [documentId] }, func: closeComments, args: [why] });
+    if (!frame?.result?.error) await forgetOpen((id) => id === documentId);
+    await noteOnIcon(tabId, frame?.result?.error ? `No comments here: ${HAS_PASSWORD}. ${frame.result.error}` : why);
+  } catch {
+    // The page is gone, and its tool with it.
+  } finally {
+    pressing.delete(tabId);
+  }
+}
+
 // A page can make the tool look for answers again and again, so the same question is asked once at a time.
 const reading = new Map();
 
@@ -432,12 +460,16 @@ async function pageComment(message, sender) {
   const run = async () => {
     const problem = siteProblem(url, await askHost('page-chat-sites'));
     if (problem) return { ok: false, error: problem };
+    // Last, so that as little time as can be passes before it goes.
+    const password = await lookForPassword(sender.tab.id, sender.documentId);
+    if (password === HAS_PASSWORD) setTimeout(() => closeForPassword(sender.tab.id, sender.documentId)); // Once the tool has its answer.
+    if (password) return { ok: false, error: password };
     const { sent, ...answer } = await askHost(ask, what);
     if (sent && ask === 'page-chat-send') Object.assign(answer, { error: `${answer.error}, so it may have gone. Sending it again is safe`, unknown: true });
     return answer;
   };
   if (ask !== 'page-chat-read') return run();
-  const key = JSON.stringify(what);
+  const key = JSON.stringify([sender.documentId, what]); // Each page is checked for itself.
   if (!reading.has(key)) reading.set(key, run().finally(() => reading.delete(key)));
   return reading.get(key);
 }

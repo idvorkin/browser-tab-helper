@@ -47,6 +47,19 @@ export function endedMarkers(stored, now) {
   });
 }
 
+export const HAS_PASSWORD = 'this page has a password field';
+
+/**
+ * Why a page gets no tool and sends nothing, from the search for a masked field in each of its frames, or null. The top
+ * frame must still be the document asked about, and every frame that answered must have said no.
+ */
+export function passwordProblem(frames, documentId) {
+  const unchecked = 'this page could not be checked for a password field. Try again';
+  if (!frames?.some((frame) => frame.frameId === 0 && frame.documentId === documentId)) return unchecked;
+  if (frames.some(({ result }) => result === true)) return HAS_PASSWORD;
+  return frames.every(({ result }) => result === false) ? null : unchecked;
+}
+
 /** Why nothing goes out for this address, from the host's answer about the block list, or null. */
 export function siteProblem(url, { ok, sites, error }) {
   if (!ok) return `comments are not set up: ${error}`;

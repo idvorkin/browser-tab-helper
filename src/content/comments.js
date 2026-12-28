@@ -10,6 +10,7 @@
   const RELOAD = 'The extension was reloaded. Copy your words, then reload this page.';
   const UNSAVED = 'Your last words are not saved: the browser\'s storage refuses them. Keep this page open, or copy them.';
   const RETRY_MS = 3000;
+  const NOTICE_MS = 12_000;
   // The comment tool reads storage at once, the extension's storage answers later: so a copy here, written through.
   const words = new Map();
   const unsaved = new Set();
@@ -182,14 +183,20 @@
       return { ok: true };
     },
 
-    async close() {
+    /** With `why`, the tool goes by itself and not on a press, so a notice stays in the page for a moment. */
+    async close(why) {
       if (!host) return { ok: true };
       // Before it goes, so that words with nowhere to go keep it open.
       if (!(await flush())) return { error: 'Not closed: your words could not be saved. Send or copy them first.' };
       const out = window.blogAnnotate.close();
       if (!out.ok) return out;
       const kept = await flush();
-      host.remove();
+      if (why) {
+        tell(`${why} ${kept ? 'Words not sent yet are kept.' : 'Your last words are kept only until this page closes.'}`);
+        const left = host;
+        left.id = ''; // No longer the tool, so a press finds none.
+        setTimeout(() => left.remove(), NOTICE_MS);
+      } else host.remove();
       host = null;
       root = null;
       notice = null;

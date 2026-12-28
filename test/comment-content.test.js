@@ -231,6 +231,25 @@ test('a tool the worker lost track of is said to be open, not that the extension
   assert.equal(it.state.attached.length, 1);
 });
 
+test('closed for a reason, it says the reason in the page, and whether the words are kept', async () => {
+  const it = page();
+  await it.open();
+  it.context.annotateTransport.storage.setItem('draft', 'words');
+  assert.deepEqual({ ...(await it.tool.close('Closed: a password field.')) }, { ok: true });
+  assert.equal(it.state.held['comments|https://a.test|draft'], 'words');
+  assert.equal(it.context.blogAnnotate, undefined, 'the tool is gone');
+  assert.match(it.state.said(), /^Closed: a password field\. .*kept/);
+  assert.deepEqual([it.state.attached.length, it.state.attached[0].id, it.listeners.length], [1, '', 0], 'only the notice is left, and it is not the tool');
+  assert.equal((await it.open()).ok, true, 'a new one can come meanwhile');
+  await it.retry();
+  assert.equal(it.state.attached.length, 1, 'the notice goes by itself');
+
+  it.state.fails = true;
+  it.context.annotateTransport.storage.setItem('draft', 'more');
+  assert.match((await it.tool.close('Closed: a password field.')).error, /could not be saved/);
+  assert.equal(it.state.attached.length, 1, 'words with nowhere to go keep it open');
+});
+
 test('a tool that will not close stays', async () => {
   const it = page();
   await it.open();
