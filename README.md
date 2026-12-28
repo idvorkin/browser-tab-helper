@@ -29,7 +29,8 @@ Node 22 or later.
    the last host started takes the socket.
 
 To run it from a folder that no branch switch or clean-up touches, load a copy instead, and install the host from that
-copy too. The same line updates it later; with Developer mode on, the extension then reloads itself within a minute:
+copy too. The same line updates it later; with Developer mode on, the extension then reloads itself within a minute.
+After a change in `tools/` alone, reload it by hand, or the old host keeps running:
 
 ```bash
 D="$HOME/Applications/Edge extensions/browser-tab-helper"; mkdir -p "$D" && git archive HEAD | tar -x -C "$D"

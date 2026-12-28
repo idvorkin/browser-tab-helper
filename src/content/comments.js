@@ -113,7 +113,9 @@
     // Gone once the extension reloads. This copy of the script is then cut off from it.
     if (!chrome.runtime?.id) return { ok: false, error: RELOAD };
     try {
-      return await chrome.runtime.sendMessage({ type: 'page-comment', ...message });
+      const out = await chrome.runtime.sendMessage({ type: 'page-comment', ...message });
+      // The tool takes any answer without `ok: false` as sent, and then drops the comment.
+      return typeof out?.ok === 'boolean' ? out : { ok: false, error: 'The extension could not do that.', unknown: true };
     } catch {
       // Asked, and no answer: it may have done it.
       return { ok: false, error: chrome.runtime?.id ? 'The extension did not answer.' : RELOAD, unknown: true };

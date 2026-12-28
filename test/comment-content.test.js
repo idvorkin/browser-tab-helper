@@ -286,3 +286,15 @@ test('a tool left over from before an extension reload is not doubled', async ()
   assert.match((await it.open()).error, /reload this page/i);
   assert.equal(it.state.attached.length, 0);
 });
+
+// "Words are never lost" (R11): the tool drops a comment once an answer does not say ok: false.
+test('only an answer that says ok counts as sent', async () => {
+  const it = page();
+  await it.open();
+  const send = async (reply) => { it.state.reply = reply; return { ...(await it.context.annotateTransport.send({ page_url: it.url.href, title: 'A', text: 'x', id: 'blog-1234abcd' })) }; };
+  for (const reply of [{ error: 'Error: storage broke' }, {}, undefined]) {
+    assert.deepEqual(await send(reply), { ok: false, error: 'The extension could not do that.', unknown: true });
+  }
+  assert.deepEqual(await send({ ok: false, error: 'the comment is empty' }), { ok: false, error: 'the comment is empty' });
+  assert.deepEqual(await send({ ok: true, messages: [] }), { ok: true, messages: [] });
+});
