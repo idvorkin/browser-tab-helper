@@ -283,7 +283,8 @@ function startPages() {
           };
         </script>`;
     }
-    // Hangs for good once loaded, as a stuck page does: script injection and CDP input then never answer.
+    // Hangs for good once loaded, as a stuck page does: script injection and CDP input then never answer. It waits for an
+    // answer that never comes, since a loop would keep a processor busy long after its tab is closed.
     // Each on a site of its own: Chromium may give the next page of the same site the renderer of a hung tab just closed,
     // and that page then never loads. It resolves every name under localhost to loopback.
     if (pathname.startsWith('/hang') && !req.headers.host.startsWith('hung-')) {
@@ -293,8 +294,11 @@ function startPages() {
       return;
     }
     if (pathname.startsWith('/hang')) {
-      body = '<!doctype html><title>Loaded</title><input id=f autofocus><script>setTimeout(() => { document.title = "Hung"; for (;;); }, 300)</script>';
+      body = `<!doctype html><title>Loaded</title><input id=f autofocus><script>setTimeout(() => {
+        document.title = 'Hung'; const request = new XMLHttpRequest(); request.open('GET', '/never', false); request.send();
+      }, 300)</script>`;
     }
+    if (pathname === '/never') return;
     if (pathname.startsWith('/inner')) {
       body = '<!doctype html><title>Inner</title><button onclick="parent.postMessage(\'inner-click\',\'*\');document.title=\'clicked\'">Inner button</button>';
     }
@@ -1644,8 +1648,11 @@ async function main() {
     const privateSock = join(root, 'h3.sock');
     installHost({ dir: join(root, 'profile3', 'NativeMessagingHosts'), extensionId: expectedId });
     const third = await Browser.launch({ extensionDir: CHECKOUT, userDataDir: join(root, 'profile3'), env: { BROWSER_TAB_HELPER_SOCK: privateSock } });
+    const readPlace = async () => JSON.parse((await askSocket(privateSock, '{"type":"place"}\n')).line);
     try {
       await third.worker(expectedId);
+      // The reload starts a second host. While the first is still starting, either may end up without the socket.
+      await until('the host before the reload', async () => (await readPlace()).window, 15_000);
       await third.send('Target.createTarget', { url: 'chrome://extensions/' });
       const settings = await third.page('chrome://extensions');
       await until('the settings page', () => third.evalIn(settings, "typeof chrome.developerPrivate?.updateExtensionConfiguration === 'function'"));
@@ -1661,9 +1668,7 @@ async function main() {
         return await third.evalIn(page, 'chrome.extension?.isAllowedIncognitoAccess?.() ?? false') && page;
       }, 15_000);
       const inList = (expression) => third.evalIn(session, `(async () => { ${expression} })()`);
-      const readPlace = async () => JSON.parse((await askSocket(privateSock, '{"type":"place"}\n')).line);
-
-      await until('the host', readPlace, 15_000);
+      await until('the host after the reload', async () => (await readPlace()).window, 15_000);
       const { id: hung, tabs: [hungTab] } = await inList(`return chrome.windows.create({ url: '${base}/hang', focused: true })`);
       await untilHung(inList, hungTab.id);
       const reading = readPlace();
