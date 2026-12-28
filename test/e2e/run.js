@@ -291,7 +291,7 @@ function startPages() {
       return;
     }
     if (pathname.startsWith('/hang')) {
-      body = '<!doctype html><title>Hung</title><input id=f autofocus><script>setTimeout(() => { for (;;); }, 300)</script>';
+      body = '<!doctype html><title>Loaded</title><input id=f autofocus><script>setTimeout(() => { document.title = "Hung"; for (;;); }, 300)</script>';
     }
     if (pathname.startsWith('/inner')) {
       body = '<!doctype html><title>Inner</title><button onclick="parent.postMessage(\'inner-click\',\'*\');document.title=\'clicked\'">Inner button</button>';
@@ -307,6 +307,9 @@ function startPages() {
   });
   return new Promise((done) => server.listen(0, '127.0.0.1', () => done({ server, base: `http://127.0.0.1:${server.address().port}` })));
 }
+
+/** Waits until the page at /hang in tab `id` hangs. `run` runs an expression where the extension's APIs are. */
+const untilHung = (run, id) => until('the page to hang', () => run(`return (await chrome.tabs.get(${id})).title === 'Hung'`), 20_000);
 
 // ---- The run ----
 
@@ -1119,7 +1122,7 @@ async function main() {
       ['window', 'return (await chrome.windows.create({ url: "about:blank", focused: true })).id'],
     ]) {
       const hung = await open(`/hang?${what}`);
-      await sleep(700);
+      await untilHung(inWorker, hung);
       const reading = readPlace();
       await sleep(150);
       const extraWindow = await inWorker(change);
@@ -1581,7 +1584,7 @@ async function main() {
   await check('R8 a command that never finishes times out, lets go of the debugger, and frees the bridge', async () => {
     await inWorker(`await chrome.storage.local.set({settings: {bridgeEnabled: true, bridgePort: ${bridgePort}, bridgeCommandTimeoutMs: 2000}})`);
     const hung = (await ask({ cmd: 'open', url: `${base}/hang` })).id;
-    await sleep(1200);
+    await untilHung(inWorker, hung);
     const limited = (command) => Promise.race([
       ask(command).then(() => 'answered', (error) => error.message),
       sleep(12_000).then(() => 'STILL WAITING after 12 s'),
@@ -1658,8 +1661,8 @@ async function main() {
       const inList = (expression) => third.evalIn(session, `(async () => { ${expression} })()`);
       const readPlace = async () => JSON.parse((await askSocket(privateSock, '{"type":"place"}\n')).line);
 
-      const hung = await inList(`return (await chrome.windows.create({ url: '${base}/hang', focused: true })).id`);
-      await sleep(700);
+      const { id: hung, tabs: [hungTab] } = await inList(`return chrome.windows.create({ url: '${base}/hang', focused: true })`);
+      await untilHung(inList, hungTab.id);
       const reading = until('an answer', readPlace, 15_000);
       await sleep(150);
       const opened = await inList(`const w = await chrome.windows.create({ incognito: true, focused: true, url: '${base}/place' });
