@@ -217,6 +217,7 @@ own thread. The answers show beside the page.
 - Escape closes the box in front and keeps its words. It does not also reach the page.
 - It is the same tool the blog uses (`annotate.js`), packed with the extension. There is no second one. The packed copy
   names the commit it came from. Its comments and its default server address are taken out, and nothing else is changed.
+  One command takes the newest from the blog's main branch, and a test fails while the copy is behind it.
 - A page that brings its own (`window.blogAnnotate`) keeps its own. The press puts nothing there and says so.
 
 **Words are never lost**

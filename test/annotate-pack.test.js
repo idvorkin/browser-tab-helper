@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pack, SOURCE_PATH, stripComments } from '../tools/update-annotate.js';
+import { newest, pack, SOURCE_PATH, stripComments } from '../tools/update-annotate.js';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const packed = readFileSync(join(ROOT, 'src/vendor/annotate.js'), 'utf8');
@@ -43,4 +43,17 @@ const blog = process.env.BLOG ?? join(dirname(ROOT.replace(/\/$/, '')), 'idvorki
 const source = existsSync(blog) ? spawnSync('git', ['-C', blog, 'show', `${commit}:${SOURCE_PATH}`], { encoding: 'utf8', maxBuffer: 1 << 26 }) : { status: 1 };
 test('it is a fresh packing of that commit', { skip: source.status === 0 ? false : 'no blog checkout with that commit here' }, () => {
   assert.equal(packed, pack(source.stdout, commit));
+});
+
+// Asked for: the copy had been two days behind the blog's newer bar and Talk, and nothing said so.
+test('it is what the blog has on main now', async (t) => {
+  let blogs;
+  try {
+    blogs = await newest();
+  } catch {
+    t.skip('GitHub cannot be reached from here');
+    return;
+  }
+  const code = (text) => text.slice(text.indexOf('\n'));
+  assert.ok(code(packed) === code(pack(blogs.source, blogs.commit)), 'the blog has a newer comment tool: npm run update-annotate, then the browser checks');
 });

@@ -1,4 +1,4 @@
-// Packed by tools/update-annotate.js from the blog's assets/js/annotate.js at 44044447eaff1bba8c91289b316306f07db5a403. Do not edit.
+// Packed by tools/update-annotate.js from the blog's assets/js/annotate.js at 06361405687a12a32860dc64d6b536a96e73584a. Do not edit.
 (function () {
   "use strict";
   var FLAG_KEY = "blogAnnotate";
@@ -1221,7 +1221,8 @@
         });
     }
     function askToStay(e) {
-      if (!Object.keys(inMemory).length && !talk && !talkPending) return;
+      if (!Object.keys(inMemory).length && !talk && !talkPending && !talkOut.length)
+        return;
       e.preventDefault();
       e.returnValue = "";
     }
@@ -1241,7 +1242,7 @@
       Object.keys(inMemory).forEach(function (key) {
         keep(key, inMemory[key]);
       });
-      return !Object.keys(inMemory).length && !talk && !talkPending;
+      return !Object.keys(inMemory).length && !talk && !talkPending && !talkOut.length;
     };
     on(document, "visibilitychange", function () {
       if (document.hidden) rememberAll();
@@ -1334,6 +1335,44 @@
         contentDigest: fnv1a(text),
       };
     }
+    var ICONS = {
+      more: '<g fill="currentColor"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></g>',
+      chat: '<path d="M4 5h16v12h-9l-5 4v-4H4z"/>',
+      mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>',
+      send: '<path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/>',
+      again: '<path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.5M20 3v5.5h-5.5"/>',
+      list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+      check: '<path d="M2 12h5l3-8 4 16 3-8h5"/>',
+      link: '<path d="M10 14a4 4 0 0 0 5.7 0l3.5-3.5a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3.5 3.5a4 4 0 0 0 5.7 5.7l1-1"/>',
+      pr: '<circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M6 7.5v9M18 16.5V9a4 4 0 0 0-4-4h-3"/>',
+      trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/>',
+      stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
+    };
+    function icon(name) {
+      return (
+        '<svg class="ba-svg" viewBox="0 0 24 24" aria-hidden="true">' +
+        ICONS[name] +
+        "</svg>"
+      );
+    }
+    function iconButton(attrs, name, text) {
+      return (
+        '<button type="button" ' + attrs + ' aria-label="' + text +
+        '">' + icon(name) + '<span class="ba-w">' + text + "</span></button>"
+      );
+    }
+    function setWords(el, text, say) {
+      var w = el.querySelector(".ba-w");
+      if (w.textContent !== text) w.textContent = text;
+      el.setAttribute("aria-label", text);
+      if (say) el.setAttribute("data-say", "");
+      else el.removeAttribute("data-say");
+    }
+    var PHONE = "@media (max-width:899px),(max-height:480px)";
+    var ICON_ONLY = [
+      [PHONE + "{", "#blog-annot-pill .ba-ico"],
+      ["", "#blog-annot-talkbox .ba-ico"],
+    ];
     var css = [
       "#blog-annot-btn{position:absolute;z-index:99999;display:none;",
       "padding:6px 12px;min-height:0;font:600 14px/1.2 system-ui,sans-serif;",
@@ -1341,54 +1380,120 @@
       "background:var(--annot-accent,#0b5ed7);border:0;border-radius:16px;cursor:pointer;",
       "box-shadow:0 2px 8px rgba(0,0,0,.3);touch-action:manipulation}",
       "#blog-annot-pill[hidden]{display:none}",
-      "#blog-annot-pill{position:fixed;right:14px;bottom:14px;z-index:99999;",
-      "display:flex;gap:6px;align-items:center;padding:8px 12px;",
-      "font:600 13px/1.2 system-ui,sans-serif;color:#fff;background:#212529;",
-      "border-radius:20px;box-shadow:0 2px 10px rgba(0,0,0,.35);",
-      "flex-wrap:wrap;max-width:calc(100vw - 28px);box-sizing:border-box}",
-      "#blog-annot-prs a{color:#a5d8ff}",
+      "#blog-annot-pill{position:fixed;right:16px;bottom:14px;z-index:99999;",
+      "display:flex;gap:8px;align-items:center;padding:6px;",
+      "font:600 15px/20px system-ui,sans-serif;color:#fff;background:#212529;",
+      "border-radius:28px;box-shadow:0 2px 10px rgba(0,0,0,.35);",
+      "flex-wrap:wrap;max-width:calc(100vw - 32px);box-sizing:border-box}",
+      "#blog-annot-pill [hidden]{display:none!important}",
+      "#blog-annot-rest{display:contents}",
+      "#blog-annot-count{padding-left:12px}",
+      "#blog-annot-prs{order:1;padding:0 12px}",
+      "#blog-annot-prs a{color:#a5d8ff;display:inline-block;padding:12px 4px}",
       "body:has(#rd-nav) #blog-annot-pill{bottom:70px}",
-      "#blog-annot-pill button{font:600 12px/1.2 system-ui,sans-serif;",
-      "min-height:0;padding:5px 9px;border:0;border-radius:12px;cursor:pointer;",
+      "#blog-annot-pill button{font:inherit;display:flex;align-items:center;",
+      "justify-content:center;gap:8px;min-width:44px;min-height:44px;margin:0;padding:4px 14px;",
+      "border:0;border-radius:22px;cursor:pointer;touch-action:manipulation;",
       "background:#495057;color:#fff}",
       "#blog-annot-pill button:disabled{opacity:.45;cursor:default}",
-      "#blog-annot-pill #blog-annot-talk[hidden]{display:none}",
+      "#blog-annot-pill button:active,#blog-annot-talkbox button:active{filter:brightness(.8)}",
+      ":is(#blog-annot-pill,#blog-annot-talkbox) button:focus-visible{",
+      "outline:3px solid #74c0fc;outline-offset:2px}",
+      "#blog-annot-pill :is(#blog-annot-talk,.ba-main:enabled){",
+      "background:var(--annot-accent,#0b5ed7);color:var(--annot-accent-fg,#fff)}",
       "#blog-annot-pill #blog-annot-talk[data-state='rec']{background:#e03131}",
       "#blog-annot-pill #blog-annot-talk[data-state='retry']{background:#f59f00;color:#212529}",
+      "#blog-annot-pill small,#blog-annot-pill #blog-annot-more{display:none}",
+      ".ba-svg{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;",
+      "stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}",
+      "#blog-annot-rest .ba-svg{display:none}",
+      "#blog-annot-badge{position:absolute;top:-4px;right:-4px;min-width:18px;box-sizing:border-box;",
+      "padding:0 4px;border-radius:9px;font-size:12px;line-height:18px;text-align:center;",
+      "background:#fff;color:#212529}",
+      "#blog-annot-badge[data-bad]{background:#c92a2a;color:#fff}",
+      "#blog-annot-report{display:none}",
+      ".ba-ico{position:relative;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}",
+      ICON_ONLY.map(function (at) {
+        return (
+          at[0] +
+          at[1] +
+          ":not([data-say]) .ba-w{position:absolute;width:1px;height:1px;" +
+          "overflow:hidden;clip-path:inset(50%);white-space:nowrap}" +
+          at[1] +
+          ":not([data-say]){padding:0!important;width:44px;flex:none}" +
+          at[1] +
+          ":not([data-say]):is(.ba-named,:focus-visible)::after{content:attr(aria-label);" +
+          "position:absolute;bottom:calc(100% + 8px);right:0;padding:6px 10px;border-radius:8px;" +
+          "background:#212529;color:#fff;font:600 13px/18px system-ui,sans-serif;white-space:nowrap;" +
+          "box-shadow:0 0 0 1px rgba(255,255,255,.3),0 2px 8px rgba(0,0,0,.35);pointer-events:none}" +
+          (at[0] ? "}" : "")
+        );
+      }).join(""),
+      PHONE + "{",
+      "#blog-annot-pill #blog-annot-more{display:flex}",
+      "#blog-annot-pill .ba-ico:not(#blog-annot-talk){background:none}",
+      "#blog-annot-count{display:none}",
+      "#blog-annot-pill #blog-annot-send:disabled{display:none}",
+      "#blog-annot-pill.ba-menu #blog-annot-rest,#blog-annot-report:not(:empty){",
+      "position:absolute;right:0;bottom:calc(100% + 8px);width:max-content;",
+      "max-width:calc(100vw - 32px);box-sizing:border-box;background:#212529;color:#fff;",
+      "border-radius:16px;box-shadow:0 2px 10px rgba(0,0,0,.35)}",
+      "#blog-annot-report:not(:empty){display:block;padding:12px 16px;overflow-wrap:anywhere}",
+      "#blog-annot-pill:has(#blog-annot-more[aria-expanded='true']) #blog-annot-report,",
+      "#blog-annot-pill:not(.ba-menu):has(#blog-annot-send:enabled) #blog-annot-report{display:none}",
+      "#blog-annot-pill.ba-menu #blog-annot-rest{display:none;min-width:240px;padding:8px;",
+      "flex-direction:column;max-height:calc(100vh - 160px);overflow:auto}",
+      "#blog-annot-pill:has(#blog-annot-more[aria-expanded='true']) #blog-annot-rest{display:flex}",
+      "#blog-annot-pill.ba-menu #blog-annot-rest>:not(#blog-annot-count,#blog-annot-send:disabled){",
+      "display:flex;align-items:center;justify-content:flex-start;gap:12px;flex:none;",
+      "min-height:44px;padding:4px 12px;border-radius:8px;background:none;text-align:left}",
+      "#blog-annot-pill.ba-menu #blog-annot-rest #blog-annot-prs{order:0}",
+      "#blog-annot-pill.ba-menu #blog-annot-rest .ba-svg{display:block}",
+      "#blog-annot-pill small{display:block;font-size:13px;line-height:18px;font-weight:400;color:#ced4da}",
+      "#blog-annot-pill small:empty{display:none}",
+      "}",
+      "@media (prefers-color-scheme:dark){#blog-annot-pill,#blog-annot-pill.ba-menu #blog-annot-rest,",
+      "#blog-annot-report{outline:1px solid #495057}}",
       "#blog-annot-talkbox{position:fixed;right:14px;bottom:14px;z-index:99999;",
-      "width:420px;max-width:calc(100vw - 28px);box-sizing:border-box;padding:10px 12px;",
-      "display:flex;flex-direction:column;gap:8px;text-align:left;",
+      "width:420px;max-width:calc(100vw - 28px);box-sizing:border-box;padding:12px;",
+      "display:flex;flex-direction:column;gap:12px;text-align:left;",
       "background:var(--annot-bg,#fff);color:var(--annot-fg,#111);border:1px solid #ced4da;",
-      "border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.3);font:14px/1.4 system-ui,sans-serif}",
+      "border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.3);font:15px/20px system-ui,sans-serif}",
       "#blog-annot-talkbox [hidden],#blog-annot-talkbox[hidden]{display:none!important}",
       "body:has(#rd-nav) #blog-annot-talkbox{bottom:70px}",
       "body:has(#blog-annot-talkbox:not([hidden])) :is(#blog-annot-pill,#blog-annot-chat){display:none}",
-      "#blog-annot-talkbox .bat-bar{display:flex;align-items:center;gap:8px;",
+      "#blog-annot-talkbox .bat-bar{display:flex;align-items:center;gap:12px;",
       "font-variant-numeric:tabular-nums}",
       "#blog-annot-talkbox .bat-level{flex:1;height:8px;border-radius:4px;overflow:hidden;",
       "background:rgba(134,142,150,.3)}",
       "#blog-annot-talkbox .bat-level i{display:block;height:100%;width:0;background:#2f9e44;",
       "transition:width .08s linear}",
-      "#blog-annot-talkbox .bat-said{font-size:13px}",
       "#blog-annot-talkbox .bat-said:empty{display:none}",
       "#blog-annot-talkbox textarea{width:100%;height:92px;resize:none;padding:6px 8px;margin:0;",
-      "font:16px/1.35 system-ui,sans-serif;border:1px solid #ced4da;border-radius:8px;",
+      "font:17px/22px system-ui,sans-serif;border:1px solid #ced4da;border-radius:8px;",
       "background:var(--annot-bg,#fff);color:var(--annot-fg,#111);box-sizing:border-box}",
-      "#blog-annot-talkbox .bat-row{display:flex;gap:8px;justify-content:flex-end}",
-      "#blog-annot-talkbox button{min-height:44px;padding:8px 16px;border:0;border-radius:8px;",
-      "font:600 14px/1.2 system-ui,sans-serif;cursor:pointer;touch-action:manipulation;",
-      "background:var(--annot-soft,#e9ecef);color:var(--annot-fg,#212529)}",
-      "#blog-annot-talkbox .bat-discard{margin-right:auto}",
-      "#blog-annot-talkbox .bat-stop{background:#e03131;color:#fff}",
-      "#blog-annot-talkbox .bat-send{background:var(--annot-accent,#0b5ed7);color:var(--annot-accent-fg,#fff)}",
+      "#blog-annot-talkbox .bat-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:flex-end}",
+      "#blog-annot-talkbox button{display:flex;align-items:center;justify-content:center;gap:8px;",
+      "min-width:44px;min-height:44px;margin:0;padding:4px 12px;border:1px solid #868e96;border-radius:22px;",
+      "font:600 15px/20px system-ui,sans-serif;cursor:pointer;touch-action:manipulation;",
+      "background:none;color:inherit}",
+      "#blog-annot-talkbox .bat-discard{margin-right:auto;border-color:transparent;color:#c92a2a;",
+      "color:color-mix(in srgb,#e03131 65%,var(--annot-fg,#111))}",
+      "#blog-annot-talkbox .bat-discard.ba-ico::after{right:auto;left:0}",
+      "#blog-annot-talkbox [data-say] .ba-svg{display:none}",
+      "#blog-annot-talkbox .bat-discard[data-say]{width:min-content;padding:4px 0;font-size:13px;line-height:17px}",
+      "#blog-annot-talkbox .bat-row .bat-next.ba-ico{width:92px}",
+      "#blog-annot-talkbox[data-rec] .bat-next,#blog-annot-talkbox:not([data-rec]) .bat-send{",
+      "background:var(--annot-accent,#0b5ed7);color:var(--annot-accent-fg,#fff);border-color:transparent}",
       "#blog-annot-talkbox button:disabled{opacity:.45;cursor:default}",
       "@media (prefers-color-scheme:dark){#blog-annot-talkbox{background:var(--annot-bg,#1e1f22);",
       "color:var(--annot-fg,#e9ecef);border-color:#3a3d42}#blog-annot-talkbox textarea{",
       "background:var(--annot-bg,#2c2f33);color:var(--annot-fg,#e9ecef);border-color:#495057}",
-      "#blog-annot-talkbox .bat-discard{background:var(--annot-soft,#495057);color:var(--annot-fg,#fff)}}",
+      "#blog-annot-talkbox .bat-discard{color:#ff8787;",
+      "color:color-mix(in srgb,#e03131 65%,var(--annot-fg,#e9ecef))}}",
       ".blog-annot-pointing{outline:2px solid rgba(224,49,49,.55)!important;",
       "outline-offset:3px;border-radius:2px}",
-      "#blog-annot-larry-dot{width:10px;height:10px;border-radius:50%;",
+      "#blog-annot-larry-dot{flex:none;width:10px;height:10px;border-radius:50%;",
       "background:#868e96;display:inline-block}",
       "#blog-annot-larry-dot[data-state='idle']{background:#2f9e44}",
       "#blog-annot-larry-dot[data-state='busy']{background:#f59f00}",
@@ -1435,7 +1540,7 @@
       "#blog-annot-said:empty{display:none}",
       "#blog-annot-note{margin-top:10px;font-size:12px;color:#495057;",
       "word-break:break-all}",
-      "#blog-annot-chat{position:fixed;right:14px;bottom:72px;z-index:99999;",
+      "#blog-annot-chat{position:fixed;right:14px;bottom:80px;z-index:99999;",
       "width:360px;max-width:calc(100vw - 28px);max-height:min(60vh,480px);",
       "display:flex;flex-direction:column;box-sizing:border-box;background:#fff;",
       "color:#111;border:1px solid #dee2e6;border-radius:12px;text-align:left;",
@@ -1540,30 +1645,138 @@
     btn.type = "button";
     btn.textContent = "💬 Comment";
     put(btn);
+    var TALK_TITLE =
+      "Talk while pointing: what you say goes to Larry with what you point at";
     var pill = document.createElement("div");
     pill.id = "blog-annot-pill";
+    if (!THREAD) pill.className = "ba-menu";
     pill.innerHTML =
-      '<span id="blog-annot-count">Review (0)</span>' +
-      '<button type="button" id="blog-annot-open">Open</button>' +
-      (LARRY && !OWN_WAY
-        ? '<span id="blog-annot-larry-dot" data-state="unknown" title="Larry: checking…"></span>'
-        : "") +
-      '<button type="button" id="blog-annot-send">Send to Larry</button>' +
-      (THREAD
-        ? ""
-        : '<button type="button" id="blog-annot-chat-toggle">Chat</button>') +
+      '<span id="blog-annot-report" role="status"></span>' +
+      '<span id="blog-annot-rest"><span id="blog-annot-count">Review (0)</span>' +
+      '<button type="button" id="blog-annot-send"' +
+      (THREAD ? ' class="ba-main"' : "") +
+      ">" +
+      icon("send") +
+      '<span class="ba-w"></span></button>' +
+      '<button type="button" id="blog-annot-open">' +
+      icon("list") +
+      '<span>Read comments<small id="blog-annot-more-count"></small></span></button>' +
       (OWN_WAY
         ? ""
-        : '<button type="button" id="blog-annot-check" title="Connection check">Check</button>' +
-          '<button type="button" id="blog-annot-talk" hidden ' +
-          'title="Talk while pointing: what you say goes to Larry with what you point at">🎙 Talk</button>') +
+        : '<button type="button" id="blog-annot-check" title="See if this page can reach Larry">' +
+          icon("check") +
+          "<span>Check connection" +
+          (LARRY
+            ? '<small id="blog-annot-larry-says">Larry: checking…</small></span>' +
+              '<span id="blog-annot-larry-dot" data-state="unknown" title="Larry: checking…"></span>'
+            : "</span>") +
+          "</button>") +
       (SAME_HOST
         ? ""
         : '<button type="button" id="blog-annot-connect"' +
           (LARRY ? " hidden" : "") +
-          ">Connect to Larry</button>") +
-      '<span id="blog-annot-prs" hidden></span>';
+          ">" +
+          icon("link") +
+          "Connect to Larry</button>") +
+      '<span id="blog-annot-prs" hidden></span></span>' +
+      (THREAD
+        ? ""
+        : iconButton(
+            'id="blog-annot-more" class="ba-ico" title="More" ' +
+              'aria-expanded="false" aria-controls="blog-annot-rest"',
+            "more",
+            "More"
+          ) +
+          iconButton(
+            'id="blog-annot-chat-toggle" class="ba-ico" title="Chat with Larry about this page"',
+            "chat",
+            "Chat"
+          )) +
+      (OWN_WAY
+        ? ""
+        : iconButton(
+            'id="blog-annot-talk" class="ba-ico" hidden title="' + TALK_TITLE + '"',
+            "mic",
+            "Talk"
+          ));
     put(pill);
+    var moreBtn = byId("blog-annot-more");
+    function setMore(open) {
+      if (moreBtn) moreBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    function moreOpen() {
+      return !!moreBtn && moreBtn.getAttribute("aria-expanded") === "true";
+    }
+    if (moreBtn) {
+      var badge = document.createElement("span");
+      badge.id = "blog-annot-badge";
+      badge.setAttribute("aria-hidden", "true");
+      badge.hidden = true;
+      moreBtn.appendChild(badge);
+      pill.addEventListener("click", function (e) {
+        setMore(moreBtn.contains(e.target) && !moreOpen());
+      });
+      listen("pointerdown", function (e) {
+        if (!pill.contains(e.target)) setMore(false);
+      });
+      listen("keydown", function (e) {
+        if (e.key !== "Escape" || !moreOpen()) return;
+        setMore(false);
+        moreBtn.focus();
+      });
+    }
+    var larryDown = false;
+    function paintMore() {
+      if (!moreBtn) return;
+      var n = toSend().length;
+      badge.textContent = larryDown ? "!" : n;
+      badge.hidden = !larryDown && !n;
+      if (larryDown) badge.setAttribute("data-bad", "");
+      else badge.removeAttribute("data-bad");
+      moreBtn.setAttribute(
+        "aria-label",
+        "More" +
+          (n ? ", " + n + (n === 1 ? " comment" : " comments") + " not sent" : "") +
+          (larryDown ? ", can't reach Larry" : "")
+      );
+    }
+    function nameOnHold(root) {
+      var timer = null;
+      var held = null;
+      function end() {
+        clearTimeout(timer);
+        if (held) held.classList.remove("ba-named");
+      }
+      root.addEventListener("pointerdown", function (e) {
+        end();
+        held = null;
+        var b = e.target.closest(".ba-ico");
+        if (!b || b.hasAttribute("data-say") || b.querySelector(".ba-w").offsetWidth > 1)
+          return;
+        timer = setTimeout(function () {
+          held = b;
+          b.classList.add("ba-named");
+        }, 500);
+      });
+      ["pointerup", "pointercancel", "pointerleave"].forEach(function (type) {
+        root.addEventListener(type, end);
+      });
+      root.addEventListener("contextmenu", function (e) {
+        if (e.target.closest(".ba-ico")) e.preventDefault();
+      });
+      root.addEventListener(
+        "click",
+        function (e) {
+          var was = held;
+          held = null;
+          if (!was || !e.detail || !was.contains(e.target)) return;
+          e.preventDefault();
+          e.stopPropagation();
+        },
+        true
+      );
+    }
+    nameOnHold(pill);
     var modal = document.createElement("div");
     modal.id = "blog-annot-modal";
     modal.innerHTML = '<div id="blog-annot-card"></div>';
@@ -1624,15 +1837,24 @@
     var sending = false;
     var sendBtn = byId("blog-annot-send");
     var labelTimer = null;
+    var report = "";
     function sendLabel(text, ms) {
       clearTimeout(labelTimer);
-      sendBtn.textContent = text || "Send to Larry";
+      report = text || "";
       if (ms)
         labelTimer = setTimeout(function () {
           if (!sending) sendLabel();
         }, ms);
+      paintSend();
       pill.hidden =
         !!THREAD && !text && !loadBuffer().length && !drafts().length;
+    }
+    function paintSend() {
+      var n = toSend().length;
+      sendBtn.querySelector(".ba-w").textContent =
+        report ||
+        (n ? "Send " + n + (n === 1 ? " comment" : " comments") : "Send to Larry");
+      byId("blog-annot-report").textContent = report;
     }
     function countNotes() {
       var n = toSend().length;
@@ -1645,7 +1867,15 @@
         ")" +
         (half ? " · Unfinished (" + half + ")" : "") +
         (done ? " · Handled (" + done + ")" : "");
+      byId("blog-annot-more-count").textContent = [
+        half ? half + " unfinished" : "",
+        done ? done + " handled" : "",
+      ]
+        .filter(Boolean)
+        .join(", ");
       sendBtn.disabled = sending || !n;
+      paintSend();
+      paintMore();
     }
     function refreshPill() {
       foldHandled();
@@ -2330,7 +2560,7 @@
         sendLabel(
           (OWN_WAY
             ? "Not sent (" + (sendBtn.title || "another send is under way") + ")"
-            : "Chat unreachable") + ": saved to Review",
+            : "Chat unreachable") + ": saved in your comments",
           4000
         );
       });
@@ -2547,6 +2777,7 @@
       });
     }
     stop = function () {
+      setMore(false);
       hideBtn();
       closePop();
       hideModal();
@@ -2711,7 +2942,7 @@
             .join("")
         : "<li>Nothing captured yet.</li>";
       showModal(
-        "<b>Annotations (" +
+        "<b>Comments (" +
           list.length +
           ")</b>" +
           '<ul id="blog-annot-list">' +
@@ -2798,6 +3029,9 @@
       if (state === "down" && status && status.why)
         t += " (" + status.why + ")";
       dot.title = t;
+      byId("blog-annot-larry-says").textContent = t;
+      larryDown = dot.getAttribute("data-state") === "down";
+      paintMore();
     }
     function refreshLarry() {
       if (!LARRY || !live) return Promise.resolve();
@@ -2994,7 +3228,7 @@
                 errors.join("; "),
             };
           if (composerKeys) {
-            sendLabel("Not sent: kept in Review", 4000);
+            sendLabel("Not sent: kept in your comments", 4000);
             return;
           }
           openReview();
@@ -3779,7 +4013,7 @@
     var URL_RE = /https?:\/\/[^\s<>"']+/;
     var INLINE_RE = new RegExp(
       "`([^`\\n]+)`" +
-        "|(!?)\\[([^\\]\\n]*)\\]\\(<?(https?:\\/\\/[^\\s<>\"']+?)>?\\)" +
+        "|(!?)\\[([^\\]\\n]*)\\]\\(<?(https?:\\/\\/(?:[^\\s<>\"'()]|\\([^\\s<>\"'()]*\\))+)>?\\)" +
         "|\\*\\*(?=\\S)([^\\n]*?\\S)\\*\\*" +
         "|\\*(?=[^\\s*])([^*\\n]*[^\\s*])\\*(?![\\w*])" +
         "|" +
@@ -4217,15 +4451,18 @@
         el.appendChild(row);
         chatLog.scrollTop = chatLog.scrollHeight;
       });
-      byId("blog-annot-chat-toggle").textContent =
-        "Chat" +
-        (!chatPanel.hidden
-          ? ""
-          : list.length
-            ? " · not sent"
-            : chatTa.value.trim()
-              ? " · draft"
-              : "");
+      var state = !chatPanel.hidden
+        ? ""
+        : list.length
+          ? " · not sent"
+          : chatTa.value.trim()
+            ? " · draft"
+            : "";
+      setWords(
+        byId("blog-annot-chat-toggle"),
+        "Chat" + state,
+        !!state
+      );
     }
     function chatEdit(m) {
       if (chatBusy === m.body.id) return;
@@ -4369,6 +4606,9 @@
     var talkBtn = byId("blog-annot-talk");
     var talk = null;
     var talkPending = null;
+    var talkOut = [];
+    var TALK_KEPT =
+      "Listening. One before this wasn't sent. It is kept, and comes back after this one.";
     var talkSending = false;
     var talkSure = 0;
     var talkTick = null;
@@ -4384,14 +4624,26 @@
     talkBox.setAttribute("aria-label", "Talk to Larry about this page");
     talkBox.hidden = true;
     talkBox.innerHTML =
-      '<div class="bat-bar"><span>🎙</span><span class="bat-level" aria-hidden="true"><i></i></span>' +
-      '<span class="bat-clock">0:00</span></div>' +
+      '<div class="bat-bar">' +
+      icon("mic") +
+      '<span class="bat-level" aria-hidden="true"><i></i></span>' +
+      '<span class="bat-clock">0:00</span>' +
+      iconButton(
+        'class="bat-stop ba-ico" title="Stop, and look at the words first"',
+        "stop",
+        "Stop"
+      ) +
+      "</div>" +
       '<div class="bat-said" role="status"></div>' +
       '<textarea id="blog-annot-talk-text" data-no-mic aria-label="Your words" ' +
       'placeholder="Your words show up here as you speak"></textarea>' +
-      '<div class="bat-row"><button type="button" class="bat-discard">Discard</button>' +
-      '<button type="button" class="bat-stop">■ Stop</button>' +
-      '<button type="button" class="bat-send">Send</button></div>';
+      '<div class="bat-row">' +
+      iconButton('class="bat-discard ba-ico" title="Discard"', "trash", "Discard") +
+      iconButton('class="bat-send ba-ico" title="Stop and send"', "send", "Stop and send") +
+      iconButton('class="bat-next ba-ico" title="Send + next"', "send", "Send + next") +
+      "</div>";
+    talkBox.querySelector(".bat-next .ba-svg").insertAdjacentHTML("afterend", icon("again"));
+    nameOnHold(talkBox);
     if (!OWN_WAY) put(talkBox);
     var talkTa = talkBox.querySelector("textarea");
     function talkPart(name) {
@@ -4406,16 +4658,19 @@
       var it = rec ? talk : talkPending;
       talkBox.hidden = !it;
       if (!it) return;
+      if (rec) talkBox.setAttribute("data-rec", "");
+      else talkBox.removeAttribute("data-rec");
       talkPart("bar").hidden = !rec;
       talkTa.hidden = !it.live;
       talkPart("stop").hidden = !rec || !it.live;
       talkPart("stop").disabled = talkSending;
-      talkPart("discard").textContent =
-        Date.now() < talkSure ? "Really discard?" : "Discard";
+      var sure = Date.now() < talkSure;
+      setWords(talkPart("discard"), sure ? "Really discard?" : "Discard", sure);
       talkPart("discard").disabled = talkSending;
       talkTa.readOnly = talkSending;
-      talkPart("send").textContent = rec && !it.live ? "Stop and send" : "Send";
-      talkPart("send").disabled =
+      setWords(talkPart("send"), rec ? "Stop and send" : "Send", !rec);
+      talkPart("send").title = rec ? "Stop and send" : "Send";
+      talkPart("send").disabled = talkPart("next").disabled =
         talkSending || (!rec && it.live && it.whole && it.heard && !talkTa.value.trim());
     }
     function talkRender(state, label) {
@@ -4433,15 +4688,16 @@
       talkBtn.setAttribute("data-state", state);
       talkBtn.setAttribute("aria-pressed", state === "rec" ? "true" : "false");
       talkBtn.disabled = state === "sending";
-      talkBtn.textContent =
+      var words =
         label ||
         {
-          idle: "🎙 Talk",
+          idle: "Talk",
           rec: "■ Stop",
           draft: "Send talk",
           retry: "↻ Retry talk",
           sending: "Sending…",
         }[state];
+      setWords(talkBtn, words, words !== "Talk");
       talkPaint();
     }
     function talkMime() {
@@ -4604,7 +4860,13 @@
         if (!box) return done();
         mine.live = true;
         talkPaint();
-        say("Listening. Point at things as you talk.");
+        say(
+          talkOut.some(function (o) {
+            return o.failed;
+          })
+            ? TALK_KEPT
+            : "Listening. Point at things as you talk."
+        );
         var on = box.dictate(talkTa, {
           stream: mine.stream,
           ctx: mine.ctx,
@@ -4643,19 +4905,20 @@
       var text = talkTa.value.trim();
       keep(talkKey(it), text ? { text: text } : null);
     }
-    function talkStart() {
+    function talkStart(last) {
       if (talk || talkPending || !LARRY || !TALK_OK) return Promise.resolve();
       followPage();
       talk = { starting: true };
       talkRender("sending", "Mic…");
-      var ctx = null;
+      var ctx = last ? last.ctx : null;
       try {
-        ctx = new (window.AudioContext || window.webkitAudioContext)();
-        if (ctx.state === "suspended") ctx.resume();
+        if (!last)
+          ctx = new (window.AudioContext || window.webkitAudioContext)();
+        if (ctx && ctx.state === "suspended") ctx.resume();
       } catch (e) {
       }
       return Promise.all([
-        navigator.mediaDevices.getUserMedia({ audio: true }),
+        last ? last.stream : navigator.mediaDevices.getUserMedia({ audio: true }),
         talkWords(ctx),
       ]).then(
         function (got) {
@@ -4687,6 +4950,7 @@
             live: false,
             whole: false,
             send: false,
+            next: false,
             page: CHAT_PAGE,
           };
           var mine = talk;
@@ -4721,13 +4985,22 @@
         function (err) {
           if (ctx) ctx.close();
           talk = null;
-          talkRender("idle", "🎙 No mic");
+          talkRender("idle", "No mic");
           talkBtn.title = "Mic not available: " + ((err && err.message) || err);
           setTimeout(function () {
             talkRender();
           }, 3000);
         }
       );
+    }
+    function talkNext() {
+      if (talk) {
+        talk.next = true;
+        return talkStop();
+      }
+      if (!talkPending) return;
+      talkHandOver();
+      talkStart();
     }
     function talkStop(send) {
       if (!talk) return;
@@ -4758,6 +5031,7 @@
       }
       talkPending = null;
       talkRender();
+      talkComeBack();
     }
     function talkFinish(mine) {
       mine.stopping = true;
@@ -4767,9 +5041,12 @@
       clearInterval(talkTick);
       clearInterval(mine.meter);
       if (mine.stopWords) mine.stopWords();
-      mine.stream.getTracks().forEach(function (tr) {
-        tr.stop();
-      });
+      function micOff() {
+        mine.stream.getTracks().forEach(function (tr) {
+          tr.stop();
+        });
+      }
+      if (!mine.next) micOff();
       var length = Math.round(mine.started ? Date.now() - mine.started : 0);
       if (!mine.dropped && mine.chunks.length) {
         talkSending = true;
@@ -4780,10 +5057,17 @@
         blobBase64(new Blob(mine.chunks, { type: mine.mime })),
         mine.wordsDone,
       ]).then(function (got) {
-        if (mine.ctx) mine.ctx.close();
+        var next = mine.next && !mine.cancelled && !mine.dropped && mine.chunks.length;
+        if (!next) {
+          if (mine.next) micOff();
+          if (mine.ctx) mine.ctx.close();
+        }
         talkSending = false;
         talk = null;
-        if (mine.dropped || !mine.chunks.length) return talkRender();
+        if (mine.dropped || !mine.chunks.length) {
+          talkRender();
+          return talkComeBack();
+        }
         mine.trace.samples.forEach(function (s) {
           s.t = Math.max(0, Math.round(s.t - mine.t0));
         });
@@ -4811,6 +5095,10 @@
           whole: mine.whole,
           heard: mine.heard,
         };
+        if (next) {
+          talkHandOver();
+          return talkStart(mine);
+        }
         if (!mine.cancelled && (mine.send || !mine.live)) return talkSend();
         talkSay(
           !mine.live
@@ -4836,19 +5124,14 @@
         r.readAsDataURL(blob);
       });
     }
-    function talkSend() {
-      var it = talkPending;
+    function talkPost(it, text) {
       var body = it.body;
-      var text = it.live ? talkTa.value.trim() : "";
       delete body.text;
       delete body.text_whole;
       if (text) {
         body.text = text;
         if (!it.whole) body.text_whole = false;
       }
-      talkSending = true;
-      talkSay("Sending…");
-      talkRender("sending");
       var init = {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -4856,25 +5139,75 @@
       };
       if (window.AbortSignal && AbortSignal.timeout)
         init.signal = AbortSignal.timeout(TALK_TIMEOUT_MS);
-      return fetch(LARRY + "/point-review", init)
-        .then(function (res) {
-          return res.json().then(
-            function (j) {
-              if (!res.ok) throw new Error((j && j.error) || res.status);
-              return j;
-            },
-            function () {
-              throw new Error("Cockpit returned " + res.status);
-            }
-          );
-        })
+      return fetch(LARRY + "/point-review", init).then(function (res) {
+        return res.json().then(
+          function (j) {
+            if (!res.ok) throw new Error((j && j.error) || res.status);
+            return j;
+          },
+          function () {
+            throw new Error("Cockpit returned " + res.status);
+          }
+        );
+      });
+    }
+    function talkWhy(err) {
+      return "Not sent (" + ((err && err.message) || err) + ").";
+    }
+    function talkHandOver() {
+      var it = talkPending;
+      it.words = it.live ? talkTa.value.trim() : "";
+      it.failed = false;
+      talkPending = null;
+      talkOut.push(it);
+      keep(talkKey(it), null);
+      talkPost(it, it.words).then(
+        function () {
+          talkOut.splice(talkOut.indexOf(it), 1);
+          if (!chatPanel.hidden) chatPoll();
+        },
+        function (err) {
+          it.failed = true;
+          it.why = talkWhy(err);
+          talkComeBack();
+          if (talk && talk.rec && !talk.stopping) {
+            talk.said = TALK_KEPT;
+            if (!talk.quiet) talkSay(TALK_KEPT);
+          }
+          offerConnect(true);
+        }
+      );
+    }
+    function talkComeBack() {
+      if (talk || talkPending) return;
+      var it = talkOut.filter(function (o) {
+        return o.failed;
+      })[0];
+      if (!it) return;
+      talkOut.splice(talkOut.indexOf(it), 1);
+      talkPending = it;
+      talkTa.value = it.words;
+      talkRemember();
+      talkSay(it.why + " It is kept here: press Send to try again.");
+      talkRender("retry");
+    }
+    function talkSend() {
+      var it = talkPending;
+      var text = it.live ? talkTa.value.trim() : "";
+      talkSending = true;
+      talkSay("Sending…");
+      talkRender("sending");
+      return talkPost(it, text)
         .then(function (j) {
           talkSending = false;
           talkPending = null;
           keep(talkKey(it), null);
           var old = text && !j.text_used;
-          talkBtn.title = old ? "Larry got the recording, not your edits" : "";
+          talkBtn.title = old
+            ? "Larry got the recording, not your edits"
+            : TALK_TITLE;
           talkRender("idle", old ? "✓ Sent, without edits" : "✓ Sent");
+          talkComeBack();
           setTimeout(
             function () {
               if (!talk && !talkPending) talkRender();
@@ -4886,7 +5219,7 @@
         .catch(function (err) {
           talkSending = false;
           it.failed = true;
-          var why = "Not sent (" + ((err && err.message) || err) + ").";
+          var why = talkWhy(err);
           talkBtn.title = why + " Click to retry.";
           talkSay(why + " It is kept here: press Send to try again.");
           talkRender("retry");
@@ -4906,6 +5239,7 @@
         if (talk) return talkStop(true);
         if (talkPending) return talkSend();
       };
+      talkPart("next").onclick = talkNext;
       talkPart("discard").onclick = talkDiscard;
       talkTa.addEventListener("input", function () {
         if (!talk || !talk.dropped) talkRemember();
@@ -4920,7 +5254,9 @@
       talkCancel();
     };
     api.talk = {
-      start: talkStart,
+      start: function () {
+        return talkStart();
+      },
       stop: talkStop,
       render: talkRender,
       state: function () {
@@ -5016,12 +5352,14 @@
         );
       });
       el.innerHTML =
-        "This page has " +
+        icon("pr") +
+        "<span>This page has " +
         mine.length +
         " open PR" +
         (mine.length === 1 ? "" : "s") +
         ": " +
-        links.join(" ");
+        links.join(" ") +
+        "</span>";
       el.hidden = false;
     }
     function refreshOpenPrs() {

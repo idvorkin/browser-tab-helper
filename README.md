@@ -213,8 +213,9 @@ at the text the tool shows, so put every site that must not know on the block li
 It also never starts on a page with a password field, hidden ones and those in frames included, and sends nothing from one.
 If a login form appears later, the next Send does not go out: the tool closes, says why, and keeps your words.
 
-The tool is the blog's own, packed in `src/vendor/annotate.js`. To take a newer one:
-`node tools/update-annotate.js <blog checkout> [commit]`.
+The tool is the blog's own, packed in `src/vendor/annotate.js`. `npm run update-annotate` takes the newest one from the
+blog's main branch, and `npm test` fails when the copy is behind it. To try one that is not on main yet:
+`node tools/update-annotate.js <blog checkout> <commit>`.
 
 ## The bridge: local tools drive the browser
 
