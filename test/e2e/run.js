@@ -1492,6 +1492,10 @@ async function main() {
       await until('its words', () => browser.evalIn(session, "Boolean(document.getElementById('text'))"));
       return {
         has: (id) => browser.evalIn(session, `Boolean(document.getElementById('browser-tab-helper-${id}'))`),
+        answers: () => inWorker(`return Promise.race([
+          chrome.scripting.executeScript({ target: { tabId: ${tab}, allFrames: true }, injectImmediately: true, func: () => 1 }).then(() => true),
+          new Promise((done) => setTimeout(() => done(false), 1000)),
+        ])`),
         title: () => inWorker(`return chrome.action.getTitle({ tabId: ${tab} })`),
         choose: () => inWorker(`chrome.contextMenus.onClicked.dispatch({ menuItemId: 'comment-page' }, await chrome.tabs.get(${tab}))`),
       };
@@ -1504,7 +1508,8 @@ async function main() {
 
     for (const [kind, why] of [['behind', /hidden password field/], ['plain', /has a password field/], ['stuck', /could not be checked/]]) {
       const refusing = await visit(`/pw-${kind}?session=tok3n`);
-      await sleep(600); // The frame of the last one gets stuck a moment after it loads.
+      // The frame of the last one gets stuck some time after it loads, and a press before that rightly opens the tool.
+      if (kind === 'stuck') await until('the frame is stuck', async () => !(await refusing.answers()));
       await refusing.choose();
       await until(`${kind}: why`, async () => why.test(await refusing.title()));
       ok(await until(`${kind}: the line`, () => refusing.has('line')), kind);
