@@ -1069,9 +1069,10 @@ async function main() {
 
   await check('R7 a page that refuses scripts answers with no selection', async () => {
     const tab = await inWorker("return (await chrome.tabs.create({url: 'chrome://version/', active: true})).id");
-    await sleep(300);
-    const answer = JSON.parse((await askSocket(sock)).line);
-    equal(answer.url, 'chrome://version/');
+    const answer = await until('that page in front', async () => {
+      const now = JSON.parse((await askSocket(sock)).line);
+      return now.url === 'chrome://version/' && now;
+    });
     equal(answer.selection, null);
     await inWorker(`await chrome.tabs.remove(${tab})`);
   });
@@ -1128,8 +1129,11 @@ async function main() {
 
   await check('R7 place: a page that refuses scripts has none', async () => {
     const tab = await inWorker("return (await chrome.tabs.create({url: 'chrome://version/', active: true})).id");
-    await sleep(300);
-    equal(JSON.parse((await askSocket(sock, '{"type":"place"}\n')).line).place, null);
+    const answer = await until('that page in front', async () => {
+      const now = JSON.parse((await askSocket(sock, '{"type":"place"}\n')).line);
+      return now.url === 'chrome://version/' && now;
+    });
+    equal(answer.place, null);
     await inWorker(`await chrome.tabs.remove(${tab})`);
   });
 
