@@ -247,7 +247,8 @@ own thread. The answers show beside the page.
 - A message holds the quote, the note with its kind if one was picked (fix, cut, question…), the page's title and its
   address, and an id of its own so a retry is recognised. Its last line says where the quote is: the path to its element
   in tag names and counts, which match it is when the words are there more than once, and up to 30 characters of the page
-  on each side. Never an id, a class or another attribute, which can be private. Nothing else.
+  on each side. Never an id, a class or another attribute, which can be private. On a feed reader the article's original
+  address comes after that. Nothing else.
 - A recording holds the sound, the page's title and address, and the trace: for each thing the pointer was over, its tag,
   the heading above it and the first 160 characters of its text. So text you only passed over goes too. No id and no
   file name does.
@@ -284,6 +285,7 @@ own thread. The answers show beside the page.
   its subdomains too. An IPv6 address goes in its brackets, and an IPv4 address also covers its form inside IPv6.
 - It is read at every press and at every send, so a change counts at once.
 - The extension checks it before it puts anything of the tool in the page, and the host checks it again before it sends or reads.
+- On a feed reader the article's own site counts too: nothing is sent about an article from a blocked site.
 - **Until the file exists the tool is off everywhere**, and a press opens the list page with how to set it up. The same
   goes for a file that cannot be read, has an entry that is not a site's name, or is empty: when in doubt, off.
 - On a blocked site a press puts no tool in the page and reads nothing there. A line in the corner says why (see below).
@@ -333,6 +335,22 @@ own thread. The answers show beside the page.
 - **Not covered:** a closed shadow root; a frame the browser keeps extensions out of, such as a `data:` address or another
   extension's; a password field shown as plain text without `autocomplete`; a login that asks for the name first and the
   password on the next page; a one-time code or card number. The host cannot check any of this, unlike the block list.
+
+**An article in a feed reader**
+
+- A feed reader shows other sites' articles, and its address names the feed, not the article. There a comment, a recording
+  and the chat belong to the article: its own thread, and a title of the article's title and its feed's name.
+- A comment also ends with the article's original address, cut down like any other. It is left out when the message has no
+  room for it. The thread has the reader's own address of the article, since cut-down original addresses can be the same
+  for two articles.
+- Which article: in a list of titles, the one that is open. Otherwise the one you last clicked, selected in or moved to
+  with the reader's own keys, until you scroll past it. Otherwise the one a quarter of the way down the list. The open
+  chat follows. A note box stays with the article it was opened on.
+- The rules are a few lines a site, in `src/data/article-sites.js`. On it now: The Old Reader. No other site gets
+  `src/content/articles.js`, which reads them.
+- A recording carries the title and the feed, but not the original address.
+- A comment saved, then sent after a reload while its article is not on the page, goes without the original address. The
+  block list then knows only the reader's site, so put the reader on the list if it shows feeds that must stay private.
 
 **Edge cases**
 

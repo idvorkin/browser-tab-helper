@@ -1,10 +1,11 @@
 // R11: what leaves this Mac about a page. The address is cut down by a list of names that may stay, never by guessing
 // which look like a login, because the server stores it as sent.
+import { ARTICLE_SITES } from '../data/article-sites.js';
 import { PAGE_QUERY } from '../data/page-query.js';
 
 export const KEEP_QUERY_MAX = 5;
 
-const TEXT_MAX = 4000;
+export const TEXT_MAX = 4000;
 const TITLE_MAX = 200;
 // The browser takes at most 1 MB from the host in one message.
 const ANSWER_MAX_BYTES = 900_000;
@@ -14,6 +15,11 @@ const isOn = (host, site) => host === site || host.endsWith(`.${site}`);
 /** The query names that say which page it is, on this host. */
 export function queryNames(host) {
   return PAGE_QUERY.find(({ site }) => isOn(host, site))?.names ?? [];
+}
+
+/** How to tell articles apart on this host, or null where the address does. */
+export function articleRule(host) {
+  return ARTICLE_SITES.find(({ site }) => isOn(host, site)) ?? null;
 }
 
 /** { url, keepQuery } for a web page, or null for anything else. */

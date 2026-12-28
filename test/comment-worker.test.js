@@ -25,7 +25,7 @@ test('a press puts the tool into that one document, and the command does the sam
     await go();
     assert.deepEqual(kinds(), ['whereAmI', 'readSelection', 'main-probe', 'src/content/comments.js', 'prepareComments', 'src/vendor/annotate.js', 'showComments']);
     for (const { target } of world.scripts.slice(2)) assert.deepEqual(target, { tabId: 7, documentIds: ['doc1'] });
-    assert.deepEqual(world.scripts[4].args, [['id']]);
+    assert.deepEqual(world.scripts[4].args, [['id'], null]);
     assert.deepEqual(toServer(), [], 'nothing is sent or read by a press');
   }
 });
@@ -182,6 +182,27 @@ test('a send goes on as the page the browser says it is, cut down', async () => 
   assert.deepEqual(asked, { ask: 'page-chat-send', page_url: 'https://a.test/story', title: 'T', text: 'words', id: 'blog-1234abcd' });
   await send({ ask: 'read', page: 'https://a.test/story?session=tok3n', after: 'm1' });
   assert.deepEqual({ ...toServer()[1], askId: 0 }, { ask: 'page-chat-read', page: 'https://a.test/story', after: 'm1', askId: 0 });
+});
+
+// Source: the request that in a feed reader a comment carries the article, its original link too.
+test('a comment on an article in a reader carries the article\'s own address, cut down, when the chat has room for it', async () => {
+  await start();
+  await press();
+  await send({ ...NOTE, article: 'https://bread.test/rise?session=tok3n#tok3n' });
+  await send({ ...NOTE, article: 'javascript:tok3n' });
+  await send({ ...NOTE, text: 'x'.repeat(3990), article: 'https://bread.test/rise' });
+  assert.deepEqual(toServer().map(({ text, page_url }) => [text, page_url]), [
+    ['words\nArticle: https://bread.test/rise', 'https://a.test/story'], ['words', 'https://a.test/story'], ['x'.repeat(3990), 'https://a.test/story'],
+  ]);
+});
+
+test('an article from a blocked site stays private in a reader too', async () => {
+  await start();
+  await press();
+  world.host = ({ ask }) => (ask === 'page-chat-sites' ? { ok: true, sites: ['work.example'] } : { ok: true });
+  assert.match((await send({ ...NOTE, article: 'https://wiki.work.example/plan' })).error, /block list/);
+  assert.match((await send({ ...RECORDING, article: 'https://wiki.work.example/plan' })).error, /block list/);
+  assert.deepEqual(toServer(), []);
 });
 
 test('nothing goes on from another site\'s name, a frame, a private window, another document, or a tab without a press', async () => {

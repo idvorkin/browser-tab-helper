@@ -1,6 +1,6 @@
 // R11: what the worker decides about the comment tool. The worker does the asking and the injecting.
 import { isBlocked } from './block-list.js';
-import { pageAddress } from './page-chat.js';
+import { TEXT_MAX, pageAddress } from './page-chat.js';
 import { pickTalk } from './page-talk.js';
 
 /** The menu entry's id and the command's name. */
@@ -24,10 +24,16 @@ const DOING = {
 export const waitingLine = (step) => `Still ${step === 'close' ? 'closing' : 'opening'} comments: ${DOING[step] ?? 'starting'}.`;
 export const tooSlowLine = (step, ms) => `Comments gave up after ${Math.round(ms / 1000)} s of ${DOING[step]}. Try again, or reload the page.`;
 
+/** The comment with its article's own address on a last line, or without it when the chat would not take that much. */
+function withArticle(text, article) {
+  const line = `\nArticle: ${article?.url}`;
+  return article && typeof text === 'string' && [...text].length + [...line].length <= TEXT_MAX ? text + line : text;
+}
+
 /**
  * What a message from a page's tool may ask of the host, or { error }. `sender` is the browser's word for who sent it,
  * `isOpen` says that a press put the tool into that very document, and the address in the message counts only on the
- * sender's own site.
+ * sender's own site. `article` is the original address of an article read in a reader, whose own site counts too.
  */
 export function toolRequest(message, sender, isOpen) {
   const no = (error) => ({ error });
@@ -38,9 +44,10 @@ export function toolRequest(message, sender, isOpen) {
   const page = pageAddress(ask === 'talk-open' ? sender.url : ask === 'read' ? message.page : message.page_url);
   if (!page || new URL(page.url).origin !== new URL(sender.url).origin) return no('that is another page');
   if (ask === 'talk-open') return { url: page.url, ask };
-  if (ask === 'talk-send') return { url: page.url, ask: 'page-talk-send', what: { talk: { ...pickTalk(message), page_url: page.url } } };
+  const article = message.article === undefined ? null : pageAddress(message.article);
+  if (ask === 'talk-send') return { url: page.url, article: article?.url, ask: 'page-talk-send', what: { talk: { ...pickTalk(message), page_url: page.url } } };
   return ask === 'send'
-    ? { url: page.url, ask: 'page-chat-send', what: { page_url: page.url, title: message.title, text: message.text, id: message.id } }
+    ? { url: page.url, article: article?.url, ask: 'page-chat-send', what: { page_url: page.url, title: message.title, text: withArticle(message.text, article), id: message.id } }
     : { url: page.url, ask: 'page-chat-read', what: { page: page.url, after: message.after } };
 }
 

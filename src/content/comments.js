@@ -23,6 +23,7 @@
   let host = null;
   let root = null;
   let notice = null;
+  let articles = null; // articles.js, on a site whose address does not say which article is read.
 
   /** Says it in the tool, whatever is open there. null takes it away. */
   const tell = (text) => {
@@ -220,6 +221,17 @@
     return location.pathname + (kept.size ? `?${kept}` : '');
   };
 
+  // The tool looks again which page this is when something comes or goes in it, and scrolling is neither.
+  const lookAgain = () => {
+    const nudge = document.createComment('');
+    host.after(nudge);
+    nudge.remove();
+  };
+  const original = (address) => {
+    const article = articles?.original(address);
+    return article ? { article } : {};
+  };
+
   const flush = async () => {
     retry();
     await writing;
@@ -227,7 +239,7 @@
   };
 
   globalThis.browserTabHelperComments = {
-    async prepare(names) {
+    async prepare(names, articleRule = null) {
       const there = document.getElementById(HOST_ID);
       if (there) return there === host ? { ok: false, open: true } : { ok: false, error: RELOAD, reason: 'old-tool' };
       // The browser's own viewer draws it, and what is selected there cannot be read from here.
@@ -251,20 +263,23 @@
       root.addEventListener('focusin', lookEditable);
       root.addEventListener('focusout', passEscape);
       window.addEventListener('mousedown', noteMouse, true);
+      articles = articleRule && globalThis.browserTabHelperArticles;
+      articles?.start(articleRule, lookAgain);
       window.annotateRoot = root;
       window.annotateTransport = {
-        send: ({ page_url, title, text, id }) => ask({ ask: 'send', page_url, title, text, id }),
+        send: ({ page_url, title, text, id }) => ask({ ask: 'send', page_url, title, text, id, ...original(page_url) }),
         read: ({ page, after }) => ask({ ask: 'read', page, after }),
-        talk: { open: openRecorder, send: (body) => ask({ ...body, ask: 'talk-send' }) },
+        talk: { open: openRecorder, send: (body) => ask({ ...body, ask: 'talk-send', ...original(body.page_url) }) },
         storage,
       };
-      window.blogAnnotateSettings = { page: () => ({ permalink: permalink(names), title: document.title }) };
+      window.blogAnnotateSettings = { page: () => articles?.page() ?? { permalink: permalink(names), title: document.title } };
       return { ok: true };
     },
 
     show() {
       if (typeof window.blogAnnotate?.close !== 'function') {
         host = null;
+        articles?.stop();
         chrome.storage.onChanged.removeListener(onChanged);
         return { ok: false, error: 'The comment tool did not start on this page.' };
       }
@@ -308,6 +323,7 @@
         left.id = ''; // No longer the tool, so a press finds none.
         setTimeout(() => left.remove(), NOTICE_MS);
       } else host.remove();
+      articles?.stop();
       host = null;
       root = null;
       notice = null;
