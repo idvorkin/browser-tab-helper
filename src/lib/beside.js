@@ -15,7 +15,9 @@ export function besidePlan(tab, opener, windows) {
   if (!others.length) return null;
   // The window furthest to the right, where the user keeps what they are reading.
   const beside = others.reduce((best, win) => (win.left > best.left ? win : best));
-  const page = normalizeUrl(tab.pendingUrl || tab.url || '');
-  const existing = page && beside.tabs?.find((other) => normalizeUrl(other.url ?? '') === page);
+  // A tab that is still loading has only a pendingUrl, and a second click often comes before the first tab has loaded.
+  const pageIn = (shown) => normalizeUrl(shown.pendingUrl || shown.url || '');
+  const page = pageIn(tab);
+  const existing = page && beside.tabs?.find((other) => pageIn(other) === page);
   return existing ? { windowId: beside.id, existing: existing.id } : { windowId: beside.id };
 }

@@ -77,11 +77,13 @@ async function until(what, fn, timeoutMs = 8000) {
 
 export class Browser {
   static async launch({ extensionDir, userDataDir, env }) {
+    // --disable-renderer-backgrounding: macOS runs a background tab's renderer at its lowest priority, and on a busy
+    // computer such a tab took over 15 s to answer.
     const child = spawn(findChromium(), [
       '--headless=new', '--use-fake-device-for-media-stream', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`,
       `--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`,
       '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check',
-      '--disable-sync', '--disable-background-networking', '--disable-component-update', '--window-size=1200,800',
+      '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-renderer-backgrounding', '--window-size=1200,800',
       'about:blank',
     ], { env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'pipe'] });
     const wsUrl = await new Promise((done, fail) => {
@@ -182,6 +184,7 @@ export class Browser {
 const sentComments = [];
 
 function startPages() {
+  let hungPages = 0;
   const server = http.createServer((req, res) => {
     const { pathname, search } = new URL(req.url, 'http://x');
     if (pathname === '/service') {
@@ -280,10 +283,22 @@ function startPages() {
           };
         </script>`;
     }
-    // Hangs for good once loaded, as a stuck page does: script injection and CDP input then never answer.
-    if (pathname.startsWith('/hang')) {
-      body = '<!doctype html><title>Hung</title><input id=f autofocus><script>setTimeout(() => { for (;;); }, 300)</script>';
+    // Hangs for good once loaded, as a stuck page does: script injection and CDP input then never answer. It waits for an
+    // answer that never comes, since a loop would keep a processor busy long after its tab is closed.
+    // Each on a site of its own: Chromium may give the next page of the same site the renderer of a hung tab just closed,
+    // and that page then never loads. It resolves every name under localhost to loopback.
+    if (pathname.startsWith('/hang') && !req.headers.host.startsWith('hung-')) {
+      hungPages += 1;
+      res.writeHead(302, { location: `http://hung-${hungPages}.localhost:${req.socket.localPort}${req.url}` });
+      res.end();
+      return;
     }
+    if (pathname.startsWith('/hang')) {
+      body = `<!doctype html><title>Loaded</title><input id=f autofocus><script>setTimeout(() => {
+        document.title = 'Hung'; const request = new XMLHttpRequest(); request.open('GET', '/never', false); request.send();
+      }, 300)</script>`;
+    }
+    if (pathname === '/never') return;
     if (pathname.startsWith('/inner')) {
       body = '<!doctype html><title>Inner</title><button onclick="parent.postMessage(\'inner-click\',\'*\');document.title=\'clicked\'">Inner button</button>';
     }
@@ -298,6 +313,9 @@ function startPages() {
   });
   return new Promise((done) => server.listen(0, '127.0.0.1', () => done({ server, base: `http://127.0.0.1:${server.address().port}` })));
 }
+
+/** Waits until the page at /hang in tab `id` hangs. `run` runs an expression where the extension's APIs are. */
+const untilHung = (run, id) => until('the page to hang', () => run(`return (await chrome.tabs.get(${id})).title === 'Hung'`), 20_000);
 
 // ---- The run ----
 
@@ -1062,9 +1080,10 @@ async function main() {
 
   await check('R7 a page that refuses scripts answers with no selection', async () => {
     const tab = await inWorker("return (await chrome.tabs.create({url: 'chrome://version/', active: true})).id");
-    await sleep(300);
-    const answer = JSON.parse((await askSocket(sock)).line);
-    equal(answer.url, 'chrome://version/');
+    const answer = await until('that page in front', async () => {
+      const now = JSON.parse((await askSocket(sock)).line);
+      return now.url === 'chrome://version/' && now;
+    });
     equal(answer.selection, null);
     await inWorker(`await chrome.tabs.remove(${tab})`);
   });
@@ -1109,7 +1128,7 @@ async function main() {
       ['window', 'return (await chrome.windows.create({ url: "about:blank", focused: true })).id'],
     ]) {
       const hung = await open(`/hang?${what}`);
-      await sleep(700);
+      await untilHung(inWorker, hung);
       const reading = readPlace();
       await sleep(150);
       const extraWindow = await inWorker(change);
@@ -1121,8 +1140,11 @@ async function main() {
 
   await check('R7 place: a page that refuses scripts has none', async () => {
     const tab = await inWorker("return (await chrome.tabs.create({url: 'chrome://version/', active: true})).id");
-    await sleep(300);
-    equal(JSON.parse((await askSocket(sock, '{"type":"place"}\n')).line).place, null);
+    const answer = await until('that page in front', async () => {
+      const now = JSON.parse((await askSocket(sock, '{"type":"place"}\n')).line);
+      return now.url === 'chrome://version/' && now;
+    });
+    equal(answer.place, null);
     await inWorker(`await chrome.tabs.remove(${tab})`);
   });
 
@@ -1568,7 +1590,7 @@ async function main() {
   await check('R8 a command that never finishes times out, lets go of the debugger, and frees the bridge', async () => {
     await inWorker(`await chrome.storage.local.set({settings: {bridgeEnabled: true, bridgePort: ${bridgePort}, bridgeCommandTimeoutMs: 2000}})`);
     const hung = (await ask({ cmd: 'open', url: `${base}/hang` })).id;
-    await sleep(1200);
+    await untilHung(inWorker, hung);
     const limited = (command) => Promise.race([
       ask(command).then(() => 'answered', (error) => error.message),
       sleep(12_000).then(() => 'STILL WAITING after 12 s'),
@@ -1626,8 +1648,11 @@ async function main() {
     const privateSock = join(root, 'h3.sock');
     installHost({ dir: join(root, 'profile3', 'NativeMessagingHosts'), extensionId: expectedId });
     const third = await Browser.launch({ extensionDir: CHECKOUT, userDataDir: join(root, 'profile3'), env: { BROWSER_TAB_HELPER_SOCK: privateSock } });
+    const readPlace = async () => JSON.parse((await askSocket(privateSock, '{"type":"place"}\n')).line);
     try {
       await third.worker(expectedId);
+      // The reload starts a second host. While the first is still starting, either may end up without the socket.
+      await until('the host before the reload', async () => (await readPlace()).window, 15_000);
       await third.send('Target.createTarget', { url: 'chrome://extensions/' });
       const settings = await third.page('chrome://extensions');
       await until('the settings page', () => third.evalIn(settings, "typeof chrome.developerPrivate?.updateExtensionConfiguration === 'function'"));
@@ -1643,11 +1668,10 @@ async function main() {
         return await third.evalIn(page, 'chrome.extension?.isAllowedIncognitoAccess?.() ?? false') && page;
       }, 15_000);
       const inList = (expression) => third.evalIn(session, `(async () => { ${expression} })()`);
-      const readPlace = async () => JSON.parse((await askSocket(privateSock, '{"type":"place"}\n')).line);
-
-      const hung = await inList(`return (await chrome.windows.create({ url: '${base}/hang', focused: true })).id`);
-      await sleep(700);
-      const reading = until('an answer', readPlace, 15_000);
+      await until('the host after the reload', async () => (await readPlace()).window, 15_000);
+      const { id: hung, tabs: [hungTab] } = await inList(`return chrome.windows.create({ url: '${base}/hang', focused: true })`);
+      await untilHung(inList, hungTab.id);
+      const reading = readPlace();
       await sleep(150);
       const opened = await inList(`const w = await chrome.windows.create({ incognito: true, focused: true, url: '${base}/place' });
         return { incognito: w.incognito, left: w.left, top: w.top, width: w.width, height: w.height };`);
