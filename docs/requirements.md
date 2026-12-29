@@ -131,6 +131,10 @@ shows the format.
 Gives local tools the page in front and its selected text, without turning on the browser's *Allow JavaScript from Apple Events*.
 
 - When the extension starts, the browser starts the host, which listens on a Unix socket readable by the user alone.
+- The extension's host always has its socket. With more than one running, as for a moment when the extension reloads, the last
+  one started answers. When that one stops, however it ends, one still running answers within about a second.
+- A host takes the socket once the extension has spoken to it, and stops when it hears nothing for 30 seconds. The browser can
+  leave one running that it dropped while starting it, and nobody would answer there.
 - It answers one read-only request, the front tab's title, URL and selection, in a few milliseconds. The contract is in the
   [README](../README.md#the-contract).
 - A second read-only request, `place`, adds where you are on the page, for a tool following along while you talk: the

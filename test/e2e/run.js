@@ -2026,8 +2026,6 @@ async function main() {
     const readPlace = async () => JSON.parse((await askSocket(privateSock, '{"type":"place"}\n')).line);
     try {
       await third.worker(expectedId);
-      // The reload starts a second host. While the first is still starting, either may end up without the socket.
-      await until('the host before the reload', async () => (await readPlace()).window, 15_000);
       await third.send('Target.createTarget', { url: 'chrome://extensions/' });
       const settings = await third.page('chrome://extensions');
       await until('the settings page', () => third.evalIn(settings, "typeof chrome.developerPrivate?.updateExtensionConfiguration === 'function'"));
