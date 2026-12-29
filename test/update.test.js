@@ -3,11 +3,22 @@
 // passed, a failing main leaves the folder alone, a hotfix goes first and is tested after, and one command goes back.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { goBack, jobFile, update } from '../tools/update.js';
+import { promisify } from 'node:util';
+import { jobFile } from '../tools/update.js';
+
+// Each run in a process of its own, as in use. In one process, a program that a test beside it is just starting would hold
+// a copy of the lock for a moment.
+const RUN = `import { appendFileSync } from 'node:fs';
+  const [name, notes, options] = process.argv.slice(1);
+  const notify = (text) => appendFileSync(notes, text + '\\n');
+  const updater = await import(${JSON.stringify(new URL('../tools/update.js', import.meta.url).href)});
+  console.log(await updater[name]({ ...JSON.parse(options), notify }));`;
+const run = async (...args) => (await promisify(execFile)(process.execPath, ['--input-type=module', '-e', RUN, ...args], { encoding: 'utf8' })).stdout.trim();
+const linesOf = (path) => (existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n') : []);
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
 const git = (folder, ...args) => execFileSync('git', ['-C', folder, '-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', env }).trim();
@@ -31,14 +42,15 @@ function setUp(t) {
   };
   merge('one');
   git(root, 'clone', '--quiet', main, folder);
-  const notes = [];
-  const options = { folder, from: main, dir, notify: (text) => notes.push(text) };
+  const notes = join(root, 'notes');
+  const options = { folder, from: main, dir };
   return {
-    root, main, folder, dir, notes, merge,
-    look: (more) => update({ ...options, ...more }),
-    back: () => goBack(options),
+    root, folder, dir, merge,
+    notes: () => linesOf(notes),
+    look: (more) => run('update', notes, JSON.stringify({ ...options, ...more })),
+    back: () => run('goBack', notes, JSON.stringify(options)),
     inFolder: () => readFileSync(join(folder, 'version'), 'utf8'),
-    tested: () => (existsSync(rounds) ? readFileSync(rounds, 'utf8').trim().split('\n') : []),
+    tested: () => linesOf(rounds),
   };
 }
 
@@ -51,7 +63,7 @@ describe('the updater', { concurrency: 4 }, () => {
     assert.match(await look(), /^moved to \w{7} \(two\)$/);
     assert.deepEqual([inFolder(), git(folder, 'status', '--porcelain'), git(folder, 'branch', '--show-current')], ['two', '', 'main']);
     assert.match(await look(), /^up to date/);
-    assert.deepEqual([tested(), notes], [['two'], ['Updated: two']]);
+    assert.deepEqual([tested(), notes()], [['two'], ['Updated: two']]);
   });
 
   test('a failing main leaves the folder alone, is said once and not tested again; the next good one is taken', async (t) => {
@@ -60,7 +72,7 @@ describe('the updater', { concurrency: 4 }, () => {
     for (let n = 0; n < 2; n += 1) assert.match(await look(), /its tests failed, so the folder stays/);
     assert.equal(inFolder(), 'one');
     assert.deepEqual(tested(), ['bad', 'bad'], 'one look, with a second try');
-    assert.equal(notes.length, 1);
+    assert.equal(notes().length, 1);
     await look({ how: 'again' });
     assert.equal(tested().length, 4, 'asked to, it tests that one again');
     merge('good');
@@ -80,8 +92,8 @@ describe('the updater', { concurrency: 4 }, () => {
     const { look, merge, inFolder, notes } = setUp(t);
     merge('two', 'if (tries <= 2) process.exit(69);');
     for (let n = 0; n < 2; n += 1) assert.match(await look(), /^could not test/);
-    assert.deepEqual([inFolder(), notes.length], ['one', 1]);
-    await look();
+    assert.deepEqual([inFolder(), notes().length], ['one', 1]);
+    assert.match(await look(), /^moved/);
     assert.equal(inFolder(), 'two');
   });
 
@@ -130,10 +142,10 @@ describe('the updater', { concurrency: 4 }, () => {
     const sawFolder = `console.log(readFileSync(${JSON.stringify(join(folder, 'version'))}, 'utf8') === readFileSync('version', 'utf8') ? 'already there' : 'not there');`;
     merge('fix', sawFolder);
     assert.match(await look({ how: 'hotfix' }), /^passed its tests after the hotfix/);
-    assert.match(notes.at(-1), /not fully tested yet: fix/);
+    assert.match(notes().at(-1), /not fully tested yet: fix/);
     merge('worse', `${sawFolder} process.exit(1);`);
     assert.match(await look({ how: 'hotfix' }), /already in the folder/);
-    assert.match(notes.at(-1), /hotfix failed its tests: worse\. To go back: node ".*the folder\/tools\/update\.js" back/);
+    assert.match(notes().at(-1), /hotfix failed its tests: worse\. To go back: node ".*the folder\/tools\/update\.js" back/);
     await back();
     assert.equal(inFolder(), 'fix');
   });
@@ -150,11 +162,15 @@ describe('the updater', { concurrency: 4 }, () => {
   });
 
   test('two looks at once: the second leaves it to the first', async (t) => {
-    const { look, merge, tested } = setUp(t);
-    merge('two');
-    const [first, second] = await Promise.all([look(), look()]);
-    assert.match(first, /^moved/);
-    assert.equal(second, 'another run is at it');
+    const { look, merge, tested, root } = setUp(t);
+    const go = join(root, 'go');
+    merge('two', `const { existsSync } = await import('node:fs');
+      while (!existsSync(${JSON.stringify(go)})) await new Promise((done) => setTimeout(done, 20));`);
+    const first = look();
+    while (!tested().length) await new Promise((done) => setTimeout(done, 20));
+    assert.equal(await look(), 'another run is at it');
+    writeFileSync(go, '');
+    assert.match(await first, /^moved/);
     assert.deepEqual(tested(), ['two']);
   });
 

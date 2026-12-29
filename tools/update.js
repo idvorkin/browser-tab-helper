@@ -13,6 +13,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, constants, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { isEntryPoint, requireMacOS } from './entry.js';
 import { stableNodePath } from './host.js';
@@ -27,6 +28,7 @@ export const CANNOT_TEST = 69;
 const EVERY_S = 300;
 const ROUND_LIMIT_MS = 30 * 60_000;
 const GIT_LIMIT_MS = 120_000;
+const ENDING_MS = 10_000;
 // From macOS's fcntl.h; Node does not name it. The kernel lets go of the lock however the process ends.
 const O_EXLOCK = 0x20;
 
@@ -68,15 +70,17 @@ function whyStay(folder, commit) {
 async function testRound(folder, commit, logPath, limitMs) {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'bth-update-')));
   let child = null;
+  let limit;
   const end = (signal) => {
     try {
       process.kill(-child.pid, signal);
     } catch {
-      // The whole group has ended.
+      return false; // The whole group has ended.
     }
+    return true;
   };
   const cleanUp = () => {
-    if (child) end('SIGTERM');
+    if (child) end('SIGKILL');
     rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   };
   process.once('exit', cleanUp);
@@ -90,14 +94,18 @@ async function testRound(folder, commit, logPath, limitMs) {
     if (unpacked.status !== 0) throw new Error(`tar: ${unpacked.stderr.trim()}`);
     // A group of its own, so that a round over its limit ends with every browser it started.
     child = spawn('npm', ['run', 'test-release'], { cwd: copy, env: cleanEnv(), stdio: ['ignore', log, log], detached: true });
-    const limit = setTimeout(() => {
-      end('SIGTERM');
-      setTimeout(() => end('SIGKILL'), 10_000).unref();
-    }, limitMs);
     const code = await new Promise((done, fail) => {
       child.on('error', fail);
       child.on('exit', done);
+      limit = setTimeout(() => {
+        end('SIGTERM');
+        done(null);
+      }, limitMs);
     }).finally(() => clearTimeout(limit));
+    // npm can end before what it started, and a browser needs a moment to end by itself.
+    end('SIGTERM');
+    for (const until = Date.now() + ENDING_MS; end(0) && Date.now() < until;) await sleep(50);
+    if (end('SIGKILL')) while (end(0)) await sleep(50);
     return { 0: 'passed', [CANNOT_TEST]: 'cannot' }[code] ?? 'failed';
   } finally {
     closeSync(log);

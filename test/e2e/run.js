@@ -3,7 +3,7 @@
 //
 // Uses Playwright's cached Chromium or the binary in $CHROMIUM, never an installed Chrome: always --headless=new, a
 // temp profile, a mock keychain, and temp paths for the socket, host manifest and log. Pages come from a local server.
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -2121,7 +2121,8 @@ async function main() {
   const { server: server2, base: base2 } = await startPages();
   const secondSock = join(root, 'h2.sock');
   const launchSecond = () => Browser.launch({ extensionDir: copy, userDataDir: join(root, 'profile2'), env: { BROWSER_TAB_HELPER_SOCK: secondSock } });
-  installHost({ dir: join(root, 'profile2', 'NativeMessagingHosts'), extensionId: extensionIdForPath(copy) });
+  // By the copy's own command, so that the browser runs the copy's host and an edit to that one counts.
+  execFileSync(process.execPath, [join(copy, 'tools/host.js'), 'install', '--dir', join(root, 'profile2', 'NativeMessagingHosts')]);
   let second = await launchSecond();
   try {
     await check('R7 the host starts again when the browser restarts, without waiting for a tab or an alarm', async () => {
@@ -2215,7 +2216,7 @@ async function main() {
       await until('the settings page', () => second.evalIn(settings, "typeof chrome.developerPrivate?.updateProfileConfiguration === 'function'"));
       await second.evalIn(settings, 'chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })');
       const hostPath = join(copy, 'tools/host.js');
-      const hosts = () => execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).split('\n').filter((line) => line.includes(hostPath)).map((line) => line.trim().split(' ')[0]);
+      const hosts = () => spawnSync('pgrep', ['-f', hostPath], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
       await until('the socket', () => existsSync(secondSock), 15_000);
       // The worker's first look at the files must be over, or it would take the edited one for how things were.
       const stored = () => inW("return (await chrome.storage.local.get('fileHash')).fileHash");
