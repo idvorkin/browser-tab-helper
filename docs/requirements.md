@@ -190,6 +190,9 @@ Off unless switched on from the list page. A service worker cannot listen on a p
 
 - The extension reloads itself within about 30 s of any change to its files, the manifest included. It can be switched off at
   the bottom of the list page.
+- A change to the native host's files counts too. The browser starts a new host with each reload, and only then.
+- The reload waits while it would cost something: a page's comment tool has a recording not sent, words the storage refused,
+  or words typed in the last 10 minutes. It comes at the first look after.
 - `npm test` runs every unit test with no dependencies.
 
 ## R10. The call page: links open beside it
@@ -427,3 +430,24 @@ what is typed, from adding words and from searching the answers. Worth doing if 
 
 **Not here:** commenting from a phone, other people's comments, and the `comments` requests of R7, which still work only
 on a page's own tool. Sites that load the comment tool themselves keep doing so.
+
+## R12. Updates by themselves
+
+A Mac can keep the folder its browser loads at the newest version of main that passed its tests (`tools/update.js`). Off
+until `node tools/update.js on`.
+
+- It looks every five minutes. A new main is tested in a scratch copy with `npm run test-release`: the browser checks, then
+  the unit tests. The folder moves only when they pass, and only forward.
+- **A failing main leaves the folder alone.** A second try may pass, since a busy Mac can fail a browser check; the first
+  try's output is kept. A version that failed is not tested again by itself, and the next one is.
+- The release tests leave out one unit test, that the packed comment tool is the blog's newest. It fails when the blog
+  changes, which says nothing about the version.
+- When main cannot be reached, the tests cannot run (no Chromium), or its own notes cannot be read, nothing moves.
+- A folder with changes or commits of its own is left as it is.
+- Each round takes the newest main, one round at a time. One over 30 minutes is stopped and counts as failed.
+- A notification says when it moved, when a version failed and when it cannot test, once each.
+- `back` restores the version before the last move. The one left is not taken again; a newer one is.
+- `hotfix` moves first and says it is not fully tested. The tests follow, and a failure says how to go back.
+- It restarts nothing. The extension reloads itself and its host (R9), after a recording or unsent words.
+
+**Accepted when** `test/update.test.js` passes, and in a real browser an edit to the native host alone starts a new one.

@@ -14,8 +14,10 @@
   const RETRY_MS = 3000;
   const NOTICE_MS = 12_000;
   const BUBBLE_MS = 1500;
+  const TYPING_MS = 10 * 60_000;
   // The comment tool reads storage at once, the extension's storage answers later: so a copy here, written through.
   const words = new Map();
+  let typedAt = -Infinity;
   const unsaved = new Set();
   let writing = Promise.resolve();
   let failed = false;
@@ -105,6 +107,7 @@
    * its memory, and offers them again. Taking them here as well would make it add the same comment at every press.
    */
   const put = (key, value) => {
+    if (value !== undefined && value !== words.get(key) && !key.startsWith(SENT_FROM)) typedAt = performance.now();
     if (value !== undefined) {
       if (!chrome.runtime?.id) {
         tell(RELOAD);
@@ -342,6 +345,16 @@
         }
       }
       return { ok: false, error: 'Highlight the words in the page, then press Comment.' };
+    },
+
+    /**
+     * Whether a reload of the extension would cost something here: a recording, which is only in this page until it is sent,
+     * words the storage does not have, or words typed so lately that somebody is still at them.
+     */
+    isInUse() {
+      if (!host) return false;
+      const talk = root.querySelector('#blog-annot-talk')?.getAttribute('data-state') ?? 'idle';
+      return talk !== 'idle' || unsaved.size > 0 || performance.now() - typedAt < TYPING_MS;
     },
 
     /** With `why`, the tool goes by itself and not on a press, so a notice stays in the page for a moment. */

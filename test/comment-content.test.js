@@ -22,7 +22,7 @@ function recorderPort() {
 function page({ href = 'https://a.test/story', held = {}, fails = false, stale = false, contentType = 'text/html' } = {}) {
   const url = new URL(href);
   const listeners = [];
-  const state = { held, fails, sent: [], reply: { ok: true, messages: [] }, attached: [], modes: [], closes: { ok: true }, inRoot: [], windowListeners: {}, home: { attributes: {}, setAttribute(name, value) { this.attributes[name] = value; } } };
+  const state = { held, fails, sent: [], reply: { ok: true, messages: [] }, attached: [], modes: [], closes: { ok: true }, talk: 'idle', inRoot: [], windowListeners: {}, home: { attributes: {}, setAttribute(name, value) { this.attributes[name] = value; } } };
   state.said = () => state.inRoot.map(({ textContent }) => textContent)[0] ?? null;
   const timers = [];
   const changed = (changes) => listeners.forEach((fn) => fn(changes, 'local'));
@@ -37,7 +37,7 @@ function page({ href = 'https://a.test/story', held = {}, fails = false, stale =
       createElement: () => ({
         style: {},
         setAttribute() {},
-        attachShadow: ({ mode }) => { state.modes.push(mode); return { closed: true, addEventListener() {}, children: [state.home], append: (el) => { if (!state.inRoot.includes(el)) state.inRoot.push(el); } }; },
+        attachShadow: ({ mode }) => { state.modes.push(mode); return { closed: true, addEventListener() {}, children: [state.home], querySelector: (name) => (name === '#blog-annot-talk' ? { getAttribute: () => state.talk } : null), append: (el) => { if (!state.inRoot.includes(el)) state.inRoot.push(el); } }; },
         remove() { for (const list of [state.attached, state.inRoot]) if (list.includes(this)) list.splice(list.indexOf(this), 1); },
       }),
       documentElement: { append: (el) => state.attached.push(el) },
@@ -121,6 +121,32 @@ test('words are kept per site in the extension\'s storage, and a second opening 
   again.context.annotateTransport.storage.removeItem('draft');
   await again.tool.close();
   assert.deepEqual(Object.keys(it.state.held), ['comments|https://b.test|draft', 'settings']);
+});
+
+// Source: the rule "Never interrupt a call, a recording or unsaved work to install."
+test('it is in use while words were just typed, a recording is not sent, or the storage refuses; not for old words', async () => {
+  let now = 1_000_000;
+  const it = page({ held: { 'comments|https://a.test|draft': 'from last week' } });
+  it.context.performance = { now: () => now };
+  assert.equal(it.tool.isInUse(), false, 'not open');
+  await it.open();
+  const { storage } = it.context.annotateTransport;
+  assert.equal(it.tool.isInUse(), false, 'old words are kept, and nobody is at them');
+  storage.setItem('draft', 'typed now');
+  await settle();
+  assert.equal(it.tool.isInUse(), true);
+  now += 10 * 60_000;
+  assert.equal(it.tool.isInUse(), false);
+  it.state.talk = 'rec';
+  assert.equal(it.tool.isInUse(), true, 'recording');
+  it.state.talk = 'draft';
+  assert.equal(it.tool.isInUse(), true, 'recorded, not sent');
+  it.state.talk = 'idle';
+  it.state.fails = true;
+  storage.setItem('draft', 'refused');
+  await settle();
+  now += 10 * 60_000;
+  assert.equal(it.tool.isInUse(), true, 'only this page has them');
 });
 
 test('another port of the same host is another site', async () => {

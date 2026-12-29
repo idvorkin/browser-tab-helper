@@ -404,6 +404,9 @@ function showComments() {
 function commentOnSelection() {
   return globalThis.browserTabHelperComments.comment();
 }
+function commentsInUse() {
+  return globalThis.browserTabHelperComments?.isInUse?.() ?? false;
+}
 function closeComments(why) {
   // Absent once the extension has reloaded, or when an element of the page has that name.
   return globalThis.browserTabHelperComments?.close?.(why) ?? { ok: true };
@@ -1012,6 +1015,18 @@ async function hashWatchedFiles() {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/**
+ * Whether a reload now would cut off a recording or words in some page's comment tool. Requests to the host do not count:
+ * a host that never answers would put off the very reload that brings its repair.
+ */
+async function isInUse() {
+  const pages = Object.entries(await openComments()).map(([documentId, { tabId }]) => withTimeout(
+    chrome.scripting.executeScript({ target: { tabId, documentIds: [documentId] }, injectImmediately: true, func: commentsInUse }), SAY_MS,
+  // A page that is gone or stuck cannot say. Waiting for it could put the reload off for good.
+  ).then(([frame]) => frame?.result === true, () => false));
+  return (await Promise.all(pages)).includes(true);
+}
+
 async function reloadIfChanged() {
   // The rules are in src/lib/reload.js; this hashes, reads storage and calls Chrome.
   if (isPacked(chrome.runtime.getManifest())) return;
@@ -1024,6 +1039,7 @@ async function reloadIfChanged() {
   }
   const { fileHash } = await chrome.storage.local.get('fileHash');
   const { store, reload } = reloadDecision({ autoReload, current, stored: fileHash });
+  if (reload && await isInUse()) return; // The old hash stays, so the next tick looks again.
   if (store !== null) await chrome.storage.local.set({ fileHash: store });
   if (!reload) return;
 
