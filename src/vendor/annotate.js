@@ -1,4 +1,4 @@
-// Packed by tools/update-annotate.js from the blog's assets/js/annotate.js at fcf0c8c342dce23a32a2cc1a0d69e6d42ac03378. Do not edit.
+// Packed by tools/update-annotate.js from the blog's assets/js/annotate.js at de321591dc31cbeab4383ff799641b1b5b7510d4. Do not edit.
 (function () {
   "use strict";
   var FLAG_KEY = "blogAnnotate";
@@ -49,7 +49,6 @@
   if (ROOT) {
     home = document.createElement("div");
     if (SHADOW) {
-      home.style.webkitUserSelect = home.style.userSelect = "none";
       home.tabIndex = -1;
       home.style.outline = "none";
     }
@@ -576,7 +575,8 @@
   }
   var TALK_MAX_MS = 5 * 60 * 1000;
   var TALK_TIMEOUT_MS = 90000;
-  var TALK_WORDS_MS = 2500;
+  var TALK_BEHIND_MS = 2500;
+  var TALK_LEAD_MS = 100;
   var TALK_QUIET_MS = 3000;
   var TALK_GAIN = 4.2;
   var TALK_MOVE_MS = 250;
@@ -1108,7 +1108,10 @@
     on(window, "resize", placeBar);
     if (document.readyState !== "complete")
       on(window, "load", placeBar);
-    setTimeout(placeBar, 1500);
+    var again = setTimeout(placeBar, 1500);
+    undo.push(function () {
+      clearTimeout(again);
+    });
     byId("blog-annot-toggle").onclick = toggleClick;
     renderBar();
   }
@@ -1427,6 +1430,8 @@
       ["", "#blog-annot-talkbox .ba-ico"],
     ];
     var css = [
+      ":is(#blog-annot-pill,#blog-annot-talkbox,#blog-annot-modal,#blog-annot-chat,#blog-annot-pop){",
+      "-webkit-user-select:text;user-select:text}",
       "#blog-annot-btn{position:absolute;z-index:99999;display:none;",
       "padding:6px 12px;min-height:0;font:600 14px/1.2 system-ui,sans-serif;",
       "color:var(--annot-accent-fg,#fff);",
@@ -1628,7 +1633,7 @@
       "#blog-annot-chat-connect{align-self:flex-start;margin:0 12px 6px;",
       "padding:6px 12px;border:0;border-radius:8px;background:var(--annot-accent,#0b5ed7);color:var(--annot-accent-fg,#fff);",
       "font:600 13px/1.2 system-ui,sans-serif;cursor:pointer}",
-      "#blog-annot-chat-connect[hidden]{display:none}",
+      ":is(#blog-annot-chat-connect,#blog-annot-chat-copy)[hidden]{display:none}",
       "#blog-annot-chat .bac-row{display:flex;gap:6px;padding:8px 12px;",
       "border-top:1px solid #dee2e6}",
       "#blog-annot-chat textarea{flex:1;min-width:0;resize:none;padding:6px 8px;",
@@ -1639,7 +1644,6 @@
       "#blog-annot-chat .bac-row button:disabled{opacity:.5;cursor:default}",
       "#blog-annot-chat #blog-annot-chat-copy{background:#495057}",
       "#blog-annot-chat :is(.bac-msg,.baq-answer) a{color:inherit;text-decoration:underline}",
-      "#blog-annot-chat .bac-copy{display:block;margin:6px 0 0;padding:4px 8px;border:1px solid currentColor;border-radius:6px;background:none;color:inherit;font:600 12px/1.2 system-ui,sans-serif;cursor:pointer;opacity:.75}",
       "#blog-annot-chat :is(.bac-msg,.baq-answer) :is(p,ul,ol,li,blockquote,pre){margin:0;font-size:inherit;line-height:inherit;color:inherit;max-width:none}",
       "#blog-annot-chat :is(.bac-msg,.baq-answer)>:is(p,ul,ol,blockquote,pre)+*{margin-top:8px}",
       "#blog-annot-chat :is(.bac-msg,.baq-answer) :is(ul,ol){padding:0 0 0 20px;white-space:normal}",
@@ -3818,8 +3822,9 @@
       });
     }
     function offerConnect(on) {
-      if (SAME_HOST) return;
-      ["blog-annot-connect", "blog-annot-chat-connect"].forEach(function (id) {
+      var ways = ["blog-annot-chat-copy"];
+      if (!SAME_HOST) ways.push("blog-annot-connect", "blog-annot-chat-connect");
+      ways.forEach(function (id) {
         var el = byId(id);
         if (el) el.hidden = !(on || !LARRY);
       });
@@ -4010,7 +4015,7 @@
       '<button type="button" id="blog-annot-chat-connect" hidden>Connect to Larry</button>' +
       '<div class="baq-about" hidden><span></span><button type="button" class="baq-link">New question</button></div>' +
       '<div class="bac-row"><textarea id="blog-annot-chat-text" rows="2"></textarea>' +
-      '<button type="button" id="blog-annot-chat-copy">Copy</button>' +
+      '<button type="button" id="blog-annot-chat-copy" hidden>Copy</button>' +
       '<button type="button" id="blog-annot-chat-send">Send</button></div>';
     if (!THREAD) put(chatPanel);
     var chatLog = chatPanel.querySelector("#blog-annot-chat-log");
@@ -4295,38 +4300,9 @@
     function chatFill(el, m, state) {
       el.setAttribute("data-who", m.who === "larry" ? "larry" : "igor");
       chatSetText(el, String(m.text || ""), m.who === "larry");
-      if (TRANSPORT && m.who === "larry") chatCopy(el, String(m.text || ""));
       if (state) el.setAttribute("data-state", state);
       else el.removeAttribute("data-state");
       chatMark(el, m.receipt);
-    }
-    function chatCopy(el, text) {
-      var b = chatNode("button", el);
-      var back = null;
-      b.type = "button";
-      b.className = "bac-copy";
-      b.textContent = "Copy";
-      function say(what) {
-        clearTimeout(back);
-        b.textContent = what;
-        back = setTimeout(function () {
-          b.textContent = "Copy";
-        }, 2500);
-      }
-      b.addEventListener("click", function () {
-        Promise.resolve()
-          .then(function () {
-            return navigator.clipboard.writeText(text);
-          })
-          .then(
-            function () {
-              say("Copied");
-            },
-            function () {
-              say("This page allows no copying");
-            }
-          );
-      });
     }
     function chatMark(el, receipt) {
       var mark = CHAT_RECEIPT[receipt];
@@ -4506,7 +4482,6 @@
         });
       } else if (answer) {
         chatSetText(chatDiv(el, "baq-answer baq-clip"), first, true);
-        if (TRANSPORT) chatCopy(el, answer.text);
       } else if (!c.answer && c.state !== "sent") {
         chatDiv(el, "baq-doing", c.doing || "Larry has it");
       }
@@ -5047,13 +5022,14 @@
       if (rec) talkBox.setAttribute("data-rec", "");
       else talkBox.removeAttribute("data-rec");
       talkPart("bar").hidden = !rec;
-      talkTa.hidden = !it.live;
-      talkPart("stop").hidden = !rec || (!it.live && !TALK);
+      var coming = rec && it.coming;
+      talkTa.hidden = !it.live && !coming;
+      talkPart("stop").hidden = !rec || (!it.live && !coming && !TALK);
       talkPart("stop").disabled = talkSending;
       var sure = Date.now() < talkSure;
       setWords(talkPart("discard"), sure ? "Really discard?" : "Discard", sure);
       talkPart("discard").disabled = talkSending;
-      talkTa.readOnly = talkSending;
+      talkTa.readOnly = talkSending || coming;
       setWords(talkPart("send"), rec ? "Stop and send" : "Send", !rec);
       talkPart("send").title = rec ? "Stop and send" : "Send";
       talkPart("send").disabled = talkPart("next").disabled =
@@ -5185,21 +5161,18 @@
           el.src = LARRY + "/assets/textbox.js";
           document.head.appendChild(el);
         });
-      return Promise.race([
-        Promise.resolve(window.TextBox ? client() : talkScript).then(
-          function (box) {
-            return (
-              box &&
-              box.prepare(ctx).then(function () {
-                return box;
-              })
-            );
-          }
-        ),
-        new Promise(function (done) {
-          setTimeout(done, TALK_WORDS_MS, null);
-        }),
-      ]);
+      return Promise.resolve(window.TextBox ? client() : talkScript)
+        .then(function (box) {
+          return (
+            box &&
+            box.prepare(ctx).then(function () {
+              return box;
+            })
+          );
+        })
+        .catch(function () {
+          return null;
+        });
     }
     function talkMeter(mine) {
       var an;
@@ -5243,52 +5216,120 @@
         }
       }, 80);
     }
-    function talkDictate(mine, box) {
+    function talkLine(mine) {
+      try {
+        var from = mine.ctx.createMediaStreamSource(mine.stream);
+        var mic = mine.ctx.createGain();
+        var line = mine.ctx.createDelay(TALK_BEHIND_MS / 1000);
+        var to = mine.ctx.createMediaStreamDestination();
+        from.connect(mic);
+        mic.connect(line);
+        line.connect(to);
+        return {
+          stream: to.stream,
+          behind: function (ms) {
+            line.delayTime.value = ms / 1000;
+          },
+          end: function () {
+            mic.gain.value = 0;
+          },
+          close: function () {
+            from.disconnect();
+            line.disconnect();
+          },
+        };
+      } catch (e) {
+        return null;
+      }
+    }
+    function talkDictate(mine, words) {
       function say(text) {
         mine.said = text;
         if (!mine.quiet) talkSay(text);
       }
-      var noWords =
-        "Recording. The words can't show up live here; they are written from the recording when you send it.";
+      function noWords() {
+        mine.live = false;
+        say(
+          "Recording. The words can't show up live here; they are written from the recording when you send it."
+        );
+        talkPaint();
+      }
+      var over;
       mine.wordsDone = new Promise(function (done) {
-        if (!box) return done();
+        over = done;
+      });
+      mine.coming = true;
+      var began = performance.now();
+      var line = mine.ctx && talkLine(mine);
+      mine.stopWords = function () {
+        if (line) line.close();
+        over();
+      };
+      var atOnce = true;
+      setTimeout(function () {
+        atOnce = false;
+      }, 0);
+      setTimeout(function () {
+        if (mine.coming && !mine.stopping)
+          say("Recording. The live words are late; the recording has all you say.");
+      }, TALK_BEHIND_MS);
+      say(
+        talkOut.some(function (o) {
+          return o.failed;
+        })
+          ? TALK_KEPT
+          : "Listening. Point at things as you talk."
+      );
+      words.then(function (box) {
+        var behind = performance.now() - began + TALK_LEAD_MS;
+        var late = !atOnce && !!line && behind <= TALK_BEHIND_MS;
+        if (mine.stopping) return;
+        mine.coming = false;
+        if (line && !(box && late)) line.close();
+        if (!box) {
+          noWords();
+          return over();
+        }
+        if (late) line.behind(behind);
+        mine.missed = !atOnce && !late;
         mine.live = true;
         talkPaint();
-        say(
-          talkOut.some(function (o) {
-            return o.failed;
-          })
-            ? TALK_KEPT
-            : "Listening. Point at things as you talk."
-        );
+        if (mine.missed)
+          say("Listening. What you said until now is only in the recording.");
         var on = box.dictate(talkTa, {
-          stream: mine.stream,
+          stream: late ? line.stream : mine.stream,
           ctx: mine.ctx,
           client: "Page talk",
           done: function (end) {
-            mine.whole = !!end.whole && !!mine.stopping;
+            mine.whole = !!end.whole && !!mine.stopping && !mine.missed;
             mine.heard = !!talkTa.value.trim();
             if (!mine.whole && !mine.heard) mine.live = false;
-            if (!mine.stopping)
-              say(
-                mine.live
-                  ? "The live words stopped. Still recording, and the recording has all of it."
-                  : noWords
-              );
+            if (!mine.stopping) {
+              if (!mine.live) noWords();
+              else
+                say(
+                  "The live words stopped. Still recording, and the recording has all of it."
+                );
+            }
+            if (late) line.close();
             talkPaint();
-            done();
+            over();
           },
         });
         if (!on) {
-          mine.live = false;
-          done();
-        } else
-          mine.stopWords = function () {
-            var now = box.dictating && box.dictating(talkTa);
-            if (now) box.stop();
-          };
+          if (late) line.close();
+          noWords();
+          return over();
+        }
+        function stop() {
+          if (box.dictating && box.dictating(talkTa)) box.stop();
+        }
+        mine.stopWords = function () {
+          if (!late) return stop();
+          line.end();
+          setTimeout(stop, behind);
+        };
       });
-      if (!mine.live) say(noWords);
     }
     function talkKey(it) {
       return DRAFT_KEY + "talk|" + (it.page || it.body).page_url;
@@ -5317,18 +5358,17 @@
         if (ctx && ctx.state === "suspended") ctx.resume();
       } catch (e) {
       }
-      return Promise.all([
+      var words = talkWords(ctx);
+      return Promise.resolve(
         TALK
           ? Promise.resolve().then(function () {
               return TALK.open();
             })
           : last
             ? last.stream
-            : navigator.mediaDevices.getUserMedia({ audio: true }),
-        talkWords(ctx),
-      ]).then(
-        function (got) {
-          var stream = got[0];
+            : navigator.mediaDevices.getUserMedia({ audio: true })
+      ).then(
+        function (stream) {
           if (!live || !talk || !talk.starting) {
             talkMicOff(stream);
             if (ctx) ctx.close();
@@ -5353,8 +5393,10 @@
             x: null,
             y: null,
             p: "",
+            coming: false,
             live: false,
             whole: false,
+            missed: false,
             send: false,
             next: false,
             page: CHAT_PAGE,
@@ -5376,7 +5418,7 @@
           mine.timer = setTimeout(talkStop, TALK_MAX_MS);
           talkTa.value = "";
           talkPart("clock").textContent = "0:00";
-          talkDictate(mine, got[1]);
+          talkDictate(mine, words);
           talkMeter(mine);
           talkRender("rec");
           talkTick = setInterval(function () {
@@ -5446,7 +5488,7 @@
       clearTimeout(mine.timer);
       clearInterval(talkTick);
       clearInterval(mine.meter);
-      if (mine.stopWords) mine.stopWords();
+      mine.stopWords();
       function micOff() {
         talkMicOff(mine.stream);
       }
@@ -5503,8 +5545,8 @@
           talkHandOver();
           return talkStart(mine);
         }
-        if (!mine.cancelled && (mine.send || (!mine.live && !TALK)))
-          return talkSend();
+        var toldNone = !mine.live && !mine.coming && !mine.missed && !TALK;
+        if (!mine.cancelled && (mine.send || toldNone)) return talkSend();
         talkSay(
           !mine.live
             ? "Recorded, not sent."

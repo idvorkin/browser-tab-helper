@@ -1,24 +1,18 @@
 // R11: Talk's microphone. An offscreen document of the extension's own, so the permission is the extension's and no site is
 // ever granted one. A page's tool reaches it over a port, once, right after the worker has said yes to that document.
+// The worker keeps this document open from the browser's start. The microphone opens only for a port, never before.
 
-const LINGER_MS = 10_000;
 const LEVEL_MS = 80;
 const CHUNK_MS = 1000;
 const allowed = new Set();
-const ports = new Set();
-let closing = null;
 
-// The worker takes a document that is there for a working one, so this never closes with a yes just given.
-function closeLater() {
-  clearTimeout(closing);
-  closing = setTimeout(() => { if (!ports.size) window.close(); }, LINGER_MS);
-}
+// Listing the devices opens none, and starts the part of the browser that does. The first press then need not wait for it.
+navigator.mediaDevices.enumerateDevices().catch(() => {});
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message?.type !== 'recorder-allow' || sender.id !== chrome.runtime.id || sender.tab) return false;
   navigator.permissions.query({ name: 'microphone' }).then(({ state }) => {
     if (state === 'granted') allowed.add(message.documentId);
-    closeLater();
     respond({ ok: true, granted: state === 'granted' });
   });
   return true;
@@ -57,7 +51,6 @@ chrome.runtime.onConnect.addListener(async (port) => {
     port.disconnect();
     return;
   }
-  ports.add(port);
   let open = true;
   let stream = null;
   let level = null;
@@ -69,8 +62,6 @@ chrome.runtime.onConnect.addListener(async (port) => {
     clearInterval(beat);
     level?.end();
     for (const track of stream?.getTracks() ?? []) track.stop();
-    ports.delete(port);
-    closeLater();
   };
   port.onDisconnect.addListener(end);
   try {
@@ -87,12 +78,13 @@ chrome.runtime.onConnect.addListener(async (port) => {
     recorder.onstart = () => say({ started: Date.now() });
     recorder.onstop = () => { sending = sending.then(() => say({ stopped: true })); };
     port.onMessage.addListener((message) => {
-      if (message.do === 'start' && recorder.state === 'inactive') recorder.start(CHUNK_MS);
       if (message.do === 'stop' && recorder.state !== 'inactive') recorder.stop();
     });
+    // At once: whoever pressed Talk is speaking by now, and the page's answer and the meter take time.
+    recorder.start(CHUNK_MS);
+    say({ ready: true, mime: recorder.mimeType });
     level = meter(stream);
     beat = setInterval(() => say({ level: level.read() }), LEVEL_MS);
-    say({ ready: true, mime: recorder.mimeType });
   } catch (error) {
     say({ error: error.name === 'NotFoundError' ? 'no microphone was found' : 'the microphone could not be opened' });
     port.disconnect();

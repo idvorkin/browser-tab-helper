@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SITES, chrome, dropPort, kinds, press, send, settle, start, toServer, world } from './support/worker.js';
 
+const openedAtStart = structuredClone(world.recorder);
 const SETUP = 'commentSetup';
 const NOTE = { ask: 'send', page_url: 'https://a.test/story', title: 'T', text: 'words', id: 'blog-1234abcd' };
 
@@ -374,6 +375,16 @@ test('a host that goes away ends the wait: a send may have gone, and is not trie
 // Source: the request that a page opened with the extension has the Talk of the blog.
 const RECORDING = { ask: 'talk-send', page_url: 'https://a.test/story', title: 'T', id: 'pt-1234abcd', mime: 'audio/webm', audio: 'd2VibQ==', duration_ms: 5, trace: [], targets: [] };
 
+// Source: "Can we always be running that hidden website?"
+test('the recorder is open from the start, and again at the next tick once the browser has closed it', async () => {
+  assert.deepEqual(openedAtStart, [], 'open, and asked for nothing');
+  await start();
+  world.recorder = null;
+  chrome.alarms.onAlarm.fire({ name: 'tick' });
+  await settle();
+  assert.deepEqual(world.recorder, []);
+});
+
 test('Talk gets the recorder for that one document, and the first time a tab asks for the microphone', async () => {
   Object.assign(world, { recorder: null, granted: false });
   await start();
@@ -381,14 +392,14 @@ test('Talk gets the recorder for that one document, and the first time a tab ask
   const asks = { ask: 'talk-open' };
   assert.match((await send(asks)).error, /Allow the microphone in the tab/);
   assert.deepEqual(world.created, ['chrome-extension://ours/src/page/mic.html']);
-  Object.assign(world, { recorder: null, granted: true }); // It has closed itself since.
+  Object.assign(world, { recorder: null, granted: true }); // The browser has closed it since.
   assert.deepEqual(await Promise.all([send(asks), send(asks)]), [{ ok: true }, { ok: true }]);
   assert.deepEqual(world.recorder.at(-1), { type: 'recorder-allow', documentId: 'doc1' });
   assert.deepEqual([world.created.length, toServer()], [1, []], 'nothing goes out');
 });
 
-test('no recorder where the tool is not open, on a blocked site, or beside a password field', async () => {
-  Object.assign(world, { recorder: null, granted: true });
+test('no microphone where the tool is not open, on a blocked site, or beside a password field', async () => {
+  Object.assign(world, { recorder: [], granted: true });
   await start();
   assert.equal((await send({ ask: 'talk-open' })).ok, false, 'not open');
   await press();
@@ -397,7 +408,7 @@ test('no recorder where the tool is not open, on a blocked site, or beside a pas
   world.host = () => SITES;
   world.page.frames = [true];
   assert.match((await send({ ask: 'talk-open' })).error, /password/);
-  assert.equal(world.recorder, null);
+  assert.deepEqual(world.recorder, [], 'no page got a yes');
   await settle(); // The tool closes itself there.
 });
 

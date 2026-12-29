@@ -460,6 +460,23 @@ async function main() {
     return { inTool, press: (css) => until(css, () => inTool(css, 'press')) };
   };
 
+  /** Double-clicks `word` in the tool, with the mouse. */
+  const doubleClick = async (tab, session, css, word) => {
+    const [{ result: at }] = await inWorker(`return chrome.scripting.executeScript({ target: { tabId: ${tab} }, args: ${JSON.stringify([css, word])}, func: (css, word) => {
+      const text = document.createTreeWalker(window.annotateRoot.querySelector(css), NodeFilter.SHOW_TEXT).nextNode();
+      text.parentElement.scrollIntoView();
+      const range = document.createRange();
+      const from = text.data.indexOf(word);
+      range.setStart(text, from);
+      range.setEnd(text, from + word.length);
+      const box = range.getBoundingClientRect();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    } })`);
+    for (const clickCount of [1, 2]) {
+      for (const type of ['mousePressed', 'mouseReleased']) await browser.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount }, session);
+    }
+  };
+
   /** Two tabs on one page: `first` then `second`, the second carrying the card. */
   const openPair = async (path, firstExtra = '') => {
     const first = await open(path, firstExtra);
@@ -1402,8 +1419,6 @@ async function main() {
       equal(await inTool(['blog-annot-text', 'value']), 'needs an example', 'with its words');
       equal(await browser.evalIn(session, "[document.documentElement.outerHTML.includes('needs an example'), localStorage.length, typeof window.blogAnnotate, typeof window.annotateTransport]"),
         [false, siteKeeps, 'undefined', 'undefined'], 'what the page can look up');
-      // Chromium's search does look into a closed root, so a match is no failure (R11, Privacy). Handing over the words is.
-      equal(await browser.evalIn(session, "window.find('Send to Larry', false, false, true); String(getSelection()).includes('Larry')"), false, 'the search selects none of the tool\'s words');
       equal(chats, [], 'nothing before Send');
       await click('blog-annot-send-one');
       await until('the comment', () => chats.some(({ method }) => method === 'POST'));
@@ -1621,6 +1636,26 @@ async function main() {
       await until('the page', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
       await inWorker(`chrome.contextMenus.onClicked.dispatch({ menuItemId: 'comment-page' }, await chrome.tabs.get(${tab}))`);
       const { inTool, press } = toolIn(tab);
+      // Source: "Can we always be running that hidden website?", with the microphone opened by the press and not before.
+      const recorderPage = () => [...browser.targets.values()].find(({ url }) => url.endsWith('/src/page/recorder.html'));
+      const first = await until('the recorder is open before any press', recorderPage);
+      await inWorker('await chrome.offscreen.closeDocument()');
+      await until('it is closed', () => !recorderPage());
+      await inWorker("chrome.alarms.onAlarm.dispatch({ name: 'tick' })");
+      const again = await until('the next tick opens it again', recorderPage);
+      ok(again.targetId !== first.targetId, 'a new one');
+      const inRecorder = await browser.attach(again.targetId);
+      await until('its script', () => browser.evalIn(inRecorder, "document.readyState === 'complete'"));
+      await browser.evalIn(inRecorder, `(() => {
+        window.steps = [];
+        const { mediaDevices } = navigator;
+        const open = mediaDevices.getUserMedia.bind(mediaDevices);
+        mediaDevices.getUserMedia = async (what) => { const stream = await open(what); steps.push('microphone'); return stream; };
+        const { start } = MediaRecorder.prototype;
+        MediaRecorder.prototype.start = function (...args) { steps.push('recording'); return start.apply(this, args); };
+        const { createAnalyser } = AudioContext.prototype;
+        AudioContext.prototype.createAnalyser = function () { steps.push('meter'); return createAnalyser.call(this); };
+      })()`);
       const micTabs = () => inWorker("return (await chrome.tabs.query({ url: chrome.runtime.getURL('src/page/mic.html') })).map(({ id }) => id)");
 
       await press('#blog-annot-talk');
@@ -1629,10 +1664,15 @@ async function main() {
       await inWorker(`await chrome.tabs.remove(${asking})`);
       await browser.send('Page.bringToFront', {}, session);
       ok(/Allow the microphone/.test(await until('the tool says so', () => inTool('[role=alert]', 'text'))));
+      // Source: the request that the tool's text selects and copies like any other.
+      await doubleClick(tab, session, '[role=alert]', 'microphone');
+      equal((await browser.evalIn(session, 'getSelection().toString()')).trim(), 'microphone', 'a double click selects a word of what the tool says');
       await until('Talk again', async () => (await inTool('#blog-annot-talk', 'text')) === 'Talk');
+      equal(await browser.evalIn(inRecorder, 'steps'), [], 'the microphone has not been opened');
 
       await press('#blog-annot-talk');
       await until('sound on the bar', async () => (await inTool('.bat-level i', 'width')) > 1);
+      equal(await browser.evalIn(inRecorder, 'steps'), ['microphone', 'recording', 'meter'], 'recording waits for the microphone only');
       const { x, y } = await browser.evalIn(session, "(() => { const box = document.getElementById('text').getBoundingClientRect(); return { x: box.x + 20, y: box.y + 8 }; })()");
       for (const dx of [0, 5]) await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + dx, y }, session);
       await sleep(1300);
@@ -1717,6 +1757,10 @@ async function main() {
       await until('the follow-up on its card', async () => (await inTool('.baq:first-child .baq-then > div', 'texts')).at(-1) === 'You: And its frames?', 15_000);
       equal(await inTool('.baq-title', 'texts'), titles, 'no card of its own');
       equal(posts.map(({ text, reply_to }) => [text, reply_to ?? null]), [['Is it on every page?', null], ['And its frames?', 'pc-policy01']]);
+
+      // Source: the request that the tool's text selects and copies like any other.
+      await doubleClick(tab, session, '.baq-answer', 'script');
+      equal((await browser.evalIn(session, 'getSelection().toString()')).trim(), 'script', 'a double click selects a word of an answer');
     } finally {
       chat.closeAllConnections();
       chat.close();
