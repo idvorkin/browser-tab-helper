@@ -1,7 +1,7 @@
 // R9: when the worker of an unpacked extension reloads it: background.js itself, on a stand-in for the browser's own calls.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chrome, press, settle, start, world } from './support/worker.js';
+import { chrome, press, start, world } from './support/worker.js';
 
 const files = new Map();
 globalThis.fetch = async (url) => ({ text: async () => files.get(url.replace('chrome-extension://ours/', '')) ?? '' });
@@ -10,8 +10,7 @@ let reloads = 0;
 chrome.runtime.reload = () => { reloads += 1; };
 const tick = async () => {
   reloads = 0;
-  chrome.alarms.onAlarm.fire({ name: 'tick' });
-  await settle();
+  await Promise.all(chrome.alarms.onAlarm.fire({ name: 'tick' }));
   return reloads;
 };
 

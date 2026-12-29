@@ -170,11 +170,11 @@ export function update({ folder = CHECKOUT, from = SOURCE, dir = defaultDir(), h
     const commit = newest(folder, from);
     const subject = git(folder, 'log', '-1', '--format=%s', commit);
     const name = `${commit.slice(0, 7)} (${subject})`;
-    const move = () => {
+    const move = (untested) => {
       const before = headOf(folder);
       // Whatever branch is checked out moves along, and nothing but a step forward is possible.
       git(folder, 'merge', '--quiet', '--ff-only', commit);
-      save({ moved: { from: before, to: commit, at: new Date().toISOString() } });
+      save({ moved: { from: before, to: commit, at: new Date().toISOString() }, untested });
     };
 
     const isThere = headOf(folder) === commit;
@@ -183,8 +183,7 @@ export function update({ folder = CHECKOUT, from = SOURCE, dir = defaultDir(), h
     const stay = isThere ? null : whyStay(folder, commit);
     if (stay) return found(`the folder stays, since ${stay}. Waiting: ${name}`);
     if (how === 'hotfix' && !isThere) {
-      move();
-      save({ untested: commit });
+      move(commit);
       tell(`Updated, not fully tested yet: ${subject}`);
     }
 
