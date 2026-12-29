@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -95,8 +95,8 @@ test('the host checks the block list itself, each time, for sending and for read
     for (const out of await both(page)) assert.equal(out.ok, false, page);
   }
   assert.match((await both('https://a.work.example/'))[0].error, /block list/);
-  for (const change of [() => writeFileSync(host.list, '[]'), () => writeFileSync(host.list, '["https://x"]'), () => writeFileSync(host.list, 'tok3n'), () => unlinkSync(host.list)]) {
-    change();
+  for (const broken of ['["https://x"]', 'tok3n']) {
+    writeFileSync(host.list, broken);
     for (const out of await both('https://a.test/')) assert.match(out.error, /set up/);
   }
   assert.equal(host.got.length, 0, 'nothing reached the server');
@@ -107,10 +107,17 @@ test('the host checks the block list itself, each time, for sending and for read
 test('the extension can ask for the list, or for what is wrong with it', async (t) => {
   const host = await start(t);
   assert.deepEqual(await host.ask('page-chat-sites'), { ok: true, sites: ['work.example'] });
-  unlinkSync(host.list);
-  const { ok, sites, error } = await host.ask('page-chat-sites');
-  assert.deepEqual([ok, sites], [false, undefined]);
-  assert.match(error, /no block list/);
+  writeFileSync(host.list, '["work.example"');
+  assert.deepEqual(await host.ask('page-chat-sites'), { ok: false, error: 'the block list is not a JSON list' });
+});
+
+// Source: the request that comments need no block list, since only a press starts them.
+test('without a block list the host says that no site is blocked, and sends and reads', async (t) => {
+  const host = await start(t, { blocked: null });
+  assert.deepEqual(await host.ask('page-chat-sites'), { ok: true, sites: [] });
+  await host.ask('page-chat-send', NOTE);
+  await host.ask('page-chat-read', { page: 'https://a.test/story' });
+  assert.deepEqual(host.got.map(({ method }) => method), ['POST', 'GET']);
 });
 
 test('a message that cannot be right never leaves', async (t) => {
@@ -237,8 +244,8 @@ test('a recording for a blocked site, or a broken one, goes nowhere', async (t) 
 });
 
 // Source: the ask for a log on this Mac with site names only, never a path, the page's text or what was typed.
-test('the click log is this user\'s alone, holds only names and numbers, and works without a block list', async (t) => {
-  const host = await start(t, { blocked: null });
+test('the click log is this user\'s alone, holds only names and numbers, and works with a broken block list', async (t) => {
+  const host = await start(t, { blocked: 'broken' });
   const file = join(host.dir, 'Library', 'Logs', 'browser-tab-helper', 'comment-clicks.jsonl');
   const at = '2026-12-28T20:22:00.000Z';
   const fine = { at, click: 7, event: 'end', version: '0.1.0', site: 'x.com', from: 'page', result: 'refused', reason: 'password-field', ms: 16, steps: [{ step: 'address', ms: 3 }], frames: { asked: 2, masked: 1, silent: 0 } };

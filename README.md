@@ -212,18 +212,18 @@ goes to your agent's chat, on that page's own thread. The answers show under **C
 take the tool away; what you typed is kept. **Talk** records what you say while you point at things in the page, and **Send**
 sends it. The first time, a tab asks for the microphone: it is for the extension, never for a site. It has no default key: set one at `edge://extensions/shortcuts`.
 
-It is off everywhere until both of these are there:
+It needs the native host (above), on a Mac where the `larry` command is set up. The host reads the chat's address and
+credential from that command's settings when it sends, and gives them to nobody.
 
-1. The native host (above), on a Mac where the `larry` command is set up. The host reads the chat's address and credential
-   from that command's settings when it sends, and gives them to nobody.
-2. A block list: a JSON list of the sites where the tool must never start. Each name covers its subdomains. It is not in
-   this repo, and an empty or broken list counts as none.
+It starts only when you choose it, so it needs no block list. To keep it off some sites whatever you press, name them in
+`~/Library/Application Support/browser-tab-helper/comment-block.json`, which is not in this repo. Each name covers its
+subdomains:
 
-   ```json
-   ["work.example", "bank.example"]
-   ```
+```json
+["work.example", "bank.example"]
+```
 
-   in `~/Library/Application Support/browser-tab-helper/comment-block.json`.
+A list with a mistake in it turns comments off everywhere until you correct or delete it, and the list page says so.
 
 Nothing leaves before you press Send; the tool's boxes also turn off Edge's text prediction and spelling check, which
 would send your words to Microsoft as you type. Then it is the quote, the note, where in the page the quote is, the page's title and its address, without the `#`

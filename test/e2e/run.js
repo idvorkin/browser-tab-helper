@@ -1388,16 +1388,18 @@ async function main() {
       };
 
       const siteKeeps = await browser.evalIn(session, 'localStorage.length'); // From the earlier checks on this site.
+      writeFileSync(commentBlock, '["work.example"');
       await choose();
       await until('the set-up words', () => inWorker("return Boolean((await chrome.storage.session.get('commentSetup')).commentSetup)"));
-      equal(await host(), false, 'nothing without a block list');
+      equal(await host(), false, 'nothing with a broken block list');
 
       writeFileSync(commentBlock, JSON.stringify(['127.0.0.1']));
       await choose();
       await sleep(500);
       equal(await host(), false, 'nothing on a blocked site');
 
-      writeFileSync(commentBlock, JSON.stringify(['work.example']));
+      // Source: the request that comments need no block list, since only a press starts them. All that follows goes without one.
+      rmSync(commentBlock);
       await browser.send('Page.bringToFront', {}, session);
       await choose();
       await until('the tool', host);
