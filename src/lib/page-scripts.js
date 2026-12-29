@@ -149,7 +149,7 @@ export function readPlace() {
 /**
  * R7: one action on this page's own comments (src/lib/comments.js names them). Runs in the page's world, for
  * window.blogAnnotate. Answers { ok: true, ... } or { error }. Only `send` sends anything.
- * ponytail: on a page without window.blogAnnotate.comments it finds the buttons by the element ids the page uses, so
+ * ponytail: on a page without window.blogAnnotate.comments, `send` finds the buttons by the element ids the page uses, so
  * renaming them there breaks this with an error. It can go when every page has the newer way in.
  */
 export async function pageComments({ action, id, note, quote, url }) {
@@ -255,6 +255,7 @@ export async function pageComments({ action, id, note, quote, url }) {
   }
 
   if (action !== 'add') return { error: 'unknown action' };
+  if (!api) return NEWER;
   if (typing) return typing;
 
   const OWN = '[id^=blog-annot]';
@@ -315,51 +316,19 @@ export async function pageComments({ action, id, note, quote, url }) {
     return { error: 'that is part of the comments themselves' };
   }
 
+  const text = range.toString();
+  // The page is given the text, not the place, so of two equal passages it could take the wrong one.
+  const times = rangesOf(flat(text)).length;
+  if (times > 1) return { error: `that text is there ${times} times; choose more of it` };
+
   const off = turnOn();
   if (off) return off;
 
-  // The newer way in takes the text, so it cannot tell two equal passages apart; the composer can.
-  const text = range.toString();
-  if (api && rangesOf(flat(text)).length === 1) {
-    const before = (await list()).map((item) => item.id);
-    const answer = await api.add({ quote: text, note });
-    if (answer?.error) return refusal('add the comment', answer.error);
-    const added = (await list()).find((item) => !before.includes(item.id));
-    return added ? { ok: true, quote: flat(added.quote), id: added.id } : { error: 'the page did not save the note' };
-  }
-
-  const bubble = byId('blog-annot-btn');
-  const saved = () => Number(/\d+/.exec(byId('blog-annot-count')?.textContent ?? '')?.[0] ?? NaN);
-  const before = saved();
-  if (!bubble || Number.isNaN(before)) return { error: "the page's comments are not the kind this knows" };
-
-  // As a hand would: select the text, take the bubble, write, save.
-  selection.removeAllRanges();
-  selection.addRange(range);
-  const chosen = flat(selection.toString());
-  bubble.style.display = 'none';
-  document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-  if (!await until(() => bubble.style.display === 'block')) return { error: 'the page did not offer a comment there' };
-  bubble.click();
-
-  const field = byId('blog-annot-text');
-  const save = byId('blog-annot-save');
-  const quoted = flat(byId('blog-annot-card')?.querySelector('blockquote')?.textContent ?? '');
-  const cancel = (error) => {
-    byId('blog-annot-cancel')?.click();
-    return { error };
-  };
-  if (!field || !save) return cancel("the page's composer did not open");
-  // In the page's diff view the quote is mapped back to the article, so it may differ from what is shown.
-  if (quoted !== chosen && !document.getElementById('rich-diff-view')) return cancel('the page took other text than was chosen');
-  // Saving with this ticked would send the note. Unticked by script, so the page does not record it as a preference.
-  const boxes = [...byId('blog-annot-card').querySelectorAll('input[type=checkbox]')];
-  for (const box of boxes) box.checked = false;
-  field.value = note;
-  if (field.value.trim() === '' || boxes.some((box) => box.checked)) return cancel('the note could not be written');
-  save.click();
-  if (saved() !== before + 1) return cancel('the page did not save the note');
-  return { ok: true, quote: quoted, id: (await list()).at(-1)?.id };
+  const before = (await list()).map((item) => item.id);
+  const answer = await api.add({ quote: text, note });
+  if (answer?.error) return refusal('add the comment', answer.error);
+  const added = (await list()).find((item) => !before.includes(item.id));
+  return added ? { ok: true, quote: flat(added.quote), id: added.id } : { error: 'the page did not save the note' };
 }
 
 /**

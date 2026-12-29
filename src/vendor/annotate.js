@@ -1,4 +1,4 @@
-// Packed by tools/update-annotate.js from the blog's assets/js/annotate.js at de321591dc31cbeab4383ff799641b1b5b7510d4. Do not edit.
+// Packed by tools/update-annotate.js from the blog's assets/js/annotate.js at 8a7efefb5fc2443d45961d7400980fefda0cac33. Do not edit.
 (function () {
   "use strict";
   var FLAG_KEY = "blogAnnotate";
@@ -7,7 +7,6 @@
   var SENT_KEY = "blogAnnotateSent";
   var HANDLED_KEY = "blogAnnotateHandled";
   var COCKPIT_KEY = "blogLarryCockpit";
-  var TO_CHAT_KEY = "blogAnnotateToChat";
   var DEFAULT_COCKPIT = "";
   var COCKPIT_TIMEOUT_MS = 8000;
   var DRAFT_KEY = "blogAnnotateDraft:";
@@ -1570,22 +1569,16 @@
       "font:14px/1.4 system-ui,sans-serif;border:1px solid #ced4da;",
       "border-radius:8px;box-sizing:border-box;",
       "background:var(--annot-bg,#fff);color:var(--annot-fg,#111)}",
-      "#blog-annot-intents{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}",
-      "#blog-annot-intents button{padding:7px 12px;border:1px solid #ced4da;",
-      "border-radius:14px;background:var(--annot-bg,#f8f9fa);color:var(--annot-fg,#495057);",
-      "font:600 13px/1.2 system-ui,sans-serif;cursor:pointer;",
-      "touch-action:manipulation}",
-      "#blog-annot-intents button[aria-pressed='true']{background:var(--annot-accent,#0b5ed7);",
-      "border-color:var(--annot-accent,#0b5ed7);color:var(--annot-accent-fg,#fff)}",
       "#blog-annot-card .blog-annot-row{display:flex;gap:8px;justify-content:flex-end;",
       "margin-top:10px;flex-wrap:wrap;align-items:center}",
-      "#blog-annot-card .blog-annot-hint{margin-right:auto;font-size:12px;color:#868e96}",
-      "#blog-annot-tochat-row{display:flex;gap:6px;align-items:center;margin-top:10px}",
-      "#blog-annot-tochat{width:auto;min-height:0;margin:0;padding:0}",
       "#blog-annot-card button{padding:8px 14px;border:0;border-radius:8px;",
       "font:600 13px/1.2 system-ui,sans-serif;cursor:pointer}",
       "#blog-annot-card .blog-annot-primary{background:var(--annot-accent,#0b5ed7);color:var(--annot-accent-fg,#fff)}",
       "#blog-annot-card .blog-annot-ghost{background:var(--annot-soft,#e9ecef);color:var(--annot-fg,#212529)}",
+      "#blog-annot-card #blog-annot-cancel{display:none}",
+      "@media (any-pointer:coarse){#blog-annot-card #blog-annot-send-one{min-height:44px;padding:8px 24px}",
+      "#blog-annot-card #blog-annot-cancel{display:block;float:right;width:44px;height:44px;",
+      "margin:-12px -12px 0 4px;padding:0;background:none;color:inherit;font-size:24px;line-height:44px}}",
       "#blog-annot-card button:disabled{opacity:.45;cursor:default}",
       "#blog-annot-list{margin:10px 0 0;padding:0;list-style:none;",
       "font-size:13px}",
@@ -1908,9 +1901,13 @@
         return;
       }
       var isEnter = e.key === "Enter" || e.keyCode === 13;
-      if (isEnter && (e.metaKey || e.ctrlKey)) {
+      if (
+        isEnter &&
+        (e.metaKey || e.ctrlKey) &&
+        (!TRANSPORT || card.contains(e.target))
+      ) {
         e.preventDefault();
-        composerKeys.save();
+        composerKeys.send();
       }
     });
     listen("keydown", function (e) {
@@ -1920,6 +1917,7 @@
       if (pending) openComposer(pending);
     });
     var sending = false;
+    var underWay = Promise.resolve();
     var sendBtn = byId("blog-annot-send");
     var labelTimer = null;
     var report = "";
@@ -2203,9 +2201,12 @@
       var row = document.createElement("div");
       row.className = "bap-row";
       var kind = document.createElement("span");
-      kind.textContent =
-        (a.intent || DEFAULT_INTENT) +
-        (sent ? " · sent" : a.batch && !sending ? " · not sent" : "");
+      kind.textContent = [
+        kindOf(a),
+        sent ? "sent" : a.batch && !sending ? "not sent" : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
       row.appendChild(kind);
       function action(label, run) {
         var b = document.createElement("button");
@@ -2664,13 +2665,24 @@
       }
       return entry;
     }
-    function sendSaved(notes) {
-      (notes ? sendToChat(notes) : flushToCockpit()).then(function (ok) {
+    function sendKept(a) {
+      if (sending)
+        return underWay.then(function () {
+          return sendKept(a);
+        });
+      var now = loadBuffer().filter(function (b) {
+        return noteKey(b) === noteKey(a);
+      });
+      if (!live || !now.length) return Promise.resolve();
+      if (!LARRY)
+        return sendToLarry(false, function (b) {
+          return b.toChat;
+        });
+      return (TRANSPORT ? sendToChat(now) : flushToCockpit()).then(function (ok) {
         if (ok) return;
         sendLabel(
-          (OWN_WAY
-            ? "Not sent (" + (sendBtn.title || "another send is under way") + ")"
-            : "Chat unreachable") + ": saved in your comments",
+          (OWN_WAY ? "Not sent (" + sendBtn.title + ")" : "Chat unreachable") +
+            ": saved in your comments",
           4000
         );
       });
@@ -2695,71 +2707,39 @@
                 ].join("|")
               ));
       var draft = kept(key);
-      var before = (edit && edit.intent) || DEFAULT_INTENT;
-      var intent = (draft || { intent: before }).intent;
-      if (INTENTS.indexOf(intent) < 0) intent = DEFAULT_INTENT;
-      var chips = INTENTS.map(function (name) {
-        return (
-          '<button type="button" data-intent="' +
-          name +
-          '" aria-pressed="' +
-          (name === intent ? "true" : "false") +
-          '">' +
-          name +
-          "</button>"
-        );
-      }).join("");
+      var intent = (edit && edit.intent) || DEFAULT_INTENT;
       showModal(
-        "<blockquote>" +
+        '<button type="button" id="blog-annot-cancel" aria-label="Close">×</button>' +
+          "<blockquote>" +
           escapeHtml(sel_info.quote) +
           "</blockquote>" +
           '<textarea id="blog-annot-text" placeholder="What about this line?"></textarea>' +
           '<div id="blog-annot-said" role="status"></div>' +
-          '<div id="blog-annot-intents">' +
-          chips +
-          "</div>" +
-          (LARRY && !edit && !TRANSPORT
-            ? '<label id="blog-annot-tochat-row" class="blog-annot-hint">' +
-              '<input type="checkbox" id="blog-annot-tochat"' +
-              (lsGet(TO_CHAT_KEY) === "0" ? "" : " checked") +
-              "> Send straight to chat</label>"
-            : "") +
           '<div class="blog-annot-row">' +
-          '<span class="blog-annot-hint">' +
-          (edit ? "Editing saved note · " : "") +
+          '<button type="button" class="blog-annot-primary" id="blog-annot-send-one" title="' +
           (IS_MAC ? "⌘" : "Ctrl") +
-          "+Enter or Enter twice saves · Esc closes, words kept</span>" +
-          '<button type="button" class="blog-annot-ghost" id="blog-annot-cancel">Close</button>' +
-          '<button type="button" class="blog-annot-' +
-          (TRANSPORT ? "ghost" : "primary") +
-          '" id="blog-annot-save">Save</button>' +
-          (TRANSPORT
-            ? '<button type="button" class="blog-annot-primary" id="blog-annot-send-one">Send</button>'
-            : "") +
+          '+Enter, or Enter twice">Send</button>' +
           "</div>"
       );
       var ta = byId("blog-annot-text");
       var said = byId("blog-annot-said");
       ta.value = draft ? draft.text : (edit && edit.comment) || "";
-      if (draft) said.textContent = "Unfinished from before, not saved yet.";
+      if (draft) said.textContent = "Unfinished from before, not sent yet.";
       var saved = false;
       rememberNote = function () {
         if (saved) return;
         var text = ta.value;
-        var nothing = edit
-          ? text === (edit.comment || "") && intent === before
-          : !text.trim();
+        var nothing = edit ? text === (edit.comment || "") : !text.trim();
         if (nothing) {
           keep(key, null);
           draft = null;
-        } else if (!draft || draft.text !== text || draft.intent !== intent) {
+        } else if (!draft || draft.text !== text) {
           draft = {
             permalink: on.permalink,
             origin: TRANSPORT ? ORIGIN : undefined,
             sel: sel_info,
             edit: edit ? noteKey(edit) : "",
             text: text,
-            intent: intent,
           };
           said.textContent = keep(key, draft) ? "" : NO_ROOM;
         }
@@ -2770,30 +2750,7 @@
       });
       if (GIVEN.onBox) GIVEN.onBox(card);
       ta.focus();
-      var toChatBox = byId("blog-annot-tochat");
-      if (toChatBox)
-        toChatBox.onchange = function () {
-          lsSet(TO_CHAT_KEY, toChatBox.checked ? "1" : "0");
-        };
       ta.setSelectionRange(ta.value.length, ta.value.length);
-      var chipBox = byId("blog-annot-intents");
-      chipBox.addEventListener("click", function (e) {
-        var hit = e.target.closest
-          ? e.target.closest("button[data-intent]")
-          : null;
-        if (!hit) return;
-        e.preventDefault();
-        intent = hit.getAttribute("data-intent");
-        var all = chipBox.querySelectorAll("button[data-intent]");
-        for (var i = 0; i < all.length; i++) {
-          all[i].setAttribute(
-            "aria-pressed",
-            all[i] === hit ? "true" : "false"
-          );
-        }
-        rememberNote();
-        ta.focus();
-      });
       function finish() {
         saved = true;
         keep(key, null);
@@ -2801,67 +2758,57 @@
         refreshPill();
       }
       function notSaved() {
-        sendNow = false;
         said.textContent =
-          "Not saved: this browser's storage is full or blocked. Your words " +
-          "are still here. Copy them, or make room and press Save again.";
+          "Not sent: this browser's storage is full or blocked. Your words " +
+          "are still here. Copy them, or make room and press Send again.";
       }
-      var sendNow = false;
-      function save() {
-        if (saved || waitsForWords(ta, save)) return;
-        var closed =
-          edit &&
-          !OWN_WAY &&
-          loadNotes(HANDLED_KEY).filter(function (a) {
-            return noteKey(a) === noteKey(edit);
-          })[0];
-        if (closed) {
-          return reopenByHand(closed, { comment: ta.value, intent: intent })
-            ? finish()
-            : notSaved();
+      function send() {
+        if (saved || waitsForWords(ta, send)) return;
+        if (!ta.value.trim()) {
+          said.textContent = "Nothing to send yet: write a comment first.";
+          return ta.focus();
         }
+        function isIt(b) {
+          return edit && noteKey(b) === noteKey(edit);
+        }
+        var closed = !OWN_WAY && loadNotes(HANDLED_KEY).filter(isIt)[0];
+        if (
+          closed &&
+          !reopenByHand(closed, { comment: ta.value, intent: intent })
+        )
+          return notSaved();
         var list = loadBuffer();
-        var old =
-          edit &&
-          !sending &&
-          list.filter(function (a) {
-            return noteKey(a) === noteKey(edit);
-          })[0];
-        if (old) {
-          old.comment = ta.value;
-          old.intent = intent;
-          old.edited = new Date().toISOString();
-          delete old.batch;
-          if (!saveBuffer(list, true)) return notSaved();
-          finish();
-          if (sendNow) sendSaved([old]);
-          return;
+        var a = (closed || !sending) && list.filter(isIt)[0];
+        if (a) {
+          a.comment = ta.value;
+          a.edited = new Date().toISOString();
+          delete a.batch;
+        } else {
+          a = noteFrom(sel_info, ta.value, intent, on);
+          list.push(a);
         }
-        var entry = noteFrom(sel_info, ta.value, intent, on);
-        if (toChatBox && toChatBox.checked) entry.toChat = true;
-        list.push(entry);
+        if (!TRANSPORT) a.toChat = true;
         if (!saveBuffer(list, true)) return notSaved();
         finish();
-        if (sendNow) sendSaved([entry]);
-        else if (entry.toChat) sendSaved();
+        sendKept(a);
         var s = window.getSelection();
         if (s && s.removeAllRanges) s.removeAllRanges();
       }
       byId("blog-annot-cancel").onclick = hideModal;
-      byId("blog-annot-save").onclick = save;
-      var sendOne = byId("blog-annot-send-one");
-      if (sendOne)
-        sendOne.onclick = function () {
-          if (!ta.value.trim()) {
-            said.textContent = "Nothing to send yet: write a comment first.";
-            return ta.focus();
-          }
-          sendNow = true;
-          save();
-        };
-      composerKeys = { save: save, cancel: hideModal };
+      byId("blog-annot-send-one").onclick = send;
+      composerKeys = { send: send, cancel: hideModal };
       var prevText = ta.value;
       var lastEnterAt = null;
+      var lastPress = null;
+      var pressedTwice = !TRANSPORT;
+      if (TRANSPORT)
+        ta.addEventListener("keydown", function (e) {
+          var enter = e.key === "Enter" && !e.repeat && !e.isComposing;
+          var now = Date.now();
+          pressedTwice =
+            enter && lastPress !== null && now - lastPress <= ENTER_SAVE_MS;
+          lastPress = enter ? now : null;
+        });
       ta.addEventListener("input", function (e) {
         var next = ta.value;
         if (/^insertFrom(Paste|Drop)/.test(e.inputType || "")) {
@@ -2880,9 +2827,9 @@
         );
         prevText = next;
         lastEnterAt = step.lastAt;
-        if (step.save) {
+        if (step.save && pressedTwice) {
           ta.value = next.replace(/\s+$/, "");
-          save();
+          send();
         }
       });
     }
@@ -2927,9 +2874,9 @@
             return (
               i +
               1 +
-              ". [" +
-              (a.intent || DEFAULT_INTENT) +
-              '] "' +
+              ". " +
+              kindTag(a) +
+              '"' +
               a.quote +
               '"' +
               (a.comment ? "\n   " + a.comment : "")
@@ -3032,9 +2979,8 @@
               return (
                 "<li><b>" +
                 (i + 1) +
-                ".</b> [" +
-                escapeHtml(a.intent || DEFAULT_INTENT) +
-                "] " +
+                ".</b> " +
+                escapeHtml(kindTag(a)) +
                 escapeHtml(a.quote.slice(0, 90)) +
                 (a.quote.length > 90 ? "…" : "") +
                 "<br><i>" +
@@ -3079,7 +3025,9 @@
       card.querySelectorAll("[data-retry]").forEach(function (b) {
         b.onclick = function () {
           hideModal();
-          sendToLarry(false, true);
+          sendToLarry(false, function (a) {
+            return a.batch;
+          });
         };
       });
       done.forEach(function (a) {
@@ -3229,12 +3177,10 @@
       );
       return batches;
     }
-    function sendToLarry(quiet, again) {
+    function sendToLarry(quiet, only) {
       if (sending)
         return Promise.resolve({ error: "a send is already under way" });
-      var list = toSend().filter(function (a) {
-        return !again || a.batch;
-      });
+      var list = only ? toSend().filter(only) : toSend();
       if (!list.length) {
         sendLabel("Nothing to send", 1500);
         return Promise.resolve({ error: "there are no comments to send" });
@@ -3305,7 +3251,7 @@
       var sent = [];
       var failed = [];
       var errors = [];
-      return markTried(list)
+      underWay = markTried(list)
         .reduce(function (chain, batch) {
           return chain.then(function () {
             return deliver(batch)
@@ -3351,9 +3297,16 @@
             "). Your notes are kept: " +
             (GISTS ? "upload a gist or copy them instead." : "send them again later.");
         });
+      return underWay;
     }
     function noteKey(a) {
       return a.ts + "|" + a.quote;
+    }
+    function kindOf(a) {
+      return a.intent && a.intent !== DEFAULT_INTENT ? a.intent : "";
+    }
+    function kindTag(a) {
+      return kindOf(a) && "[" + kindOf(a) + "] ";
     }
     function flushToCockpit() {
       if (!LARRY || sending || !live) return Promise.resolve(false);
@@ -3371,7 +3324,7 @@
       var sent = [];
       var ok = true;
       var why = "";
-      return markTried(list)
+      underWay = markTried(list)
         .reduce(function (chain, batch) {
           return chain.then(function () {
             return deliverToCockpit(batch).then(
@@ -3403,6 +3356,7 @@
           if (!chatPanel.hidden) chatPoll();
           return true;
         });
+      return underWay;
     }
     api.flushToCockpit = flushToCockpit;
     function deliverToCockpit(batch) {
@@ -3462,11 +3416,10 @@
       );
     }
     function noteText(a) {
-      var intent = a.intent || DEFAULT_INTENT;
       var quote = String(a.quote || "").replace(/\s+/g, " ").trim();
       if (quote.length > 1500) quote = quote.slice(0, 1500) + "…";
       var text =
-        (intent === DEFAULT_INTENT ? "" : "[" + intent + "] ") +
+        kindTag(a) +
         '"' +
         quote +
         '"' +

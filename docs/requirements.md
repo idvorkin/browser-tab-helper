@@ -151,13 +151,14 @@ Gives local tools the page in front and its selected text, without turning on th
   - Off by default: they work only on the origins listed in a local file, which is not in this repo.
   - Every request names the page it is for. When another page is in front, nothing happens.
   - Adding puts the note on the text the request quotes, else the selected text, else the paragraph under the pointer. It
-    looks and edits like a typed one, and is plain text, never markup.
-  - Only `send` sends. Adding never does, even when the page's composer would send on Save.
+    looks and edits like a typed one, and is plain text, never markup. Text that is on the page more than once is
+    refused, with how many times it is there.
+  - Only `send` sends. Adding never does, so it never uses the page's own box, whose one button sends.
   - `send` is never retried. When no answer comes in time, the answer says the outcome is unknown.
   - A comment being typed is never disturbed.
-  - They use the page's own way in (`window.blogAnnotate.comments`, version 1) when it has one. On an older page, list, add
-    and send work through its buttons, and the rest say they cannot be done there. So does send where the page might ask a
-    question or fall back to another service.
+  - They use the page's own way in (`window.blogAnnotate.comments`, version 1) when it has one. On an older page, list
+    and send still work, and the rest say they cannot be done there. So does send where the page might ask a question or
+    fall back to another service.
   - `node tools/comments.js` does the same from the command line, on the page in front.
 - The worker reads the selection only when asked, so no script is added to every page. Pages that refuse scripts answer with
   no selection.
@@ -217,9 +218,10 @@ own thread. The answers show beside the page.
 - The same is a command with no default key, since a browser gives an extension four default keys at most and the card
   has them. Set one at `edge://extensions/shortcuts`. "A press" below is any of these.
 - The tool never comes by itself: not on a page load, not after a reload, not in another tab.
-- With the tool on, selecting text shows a **Comment** bubble. It opens a note box with **Save** and **Send**.
-  - **Save** keeps the comment on the page and sends nothing. Enter twice also saves, for dictation.
-  - **Send** sends that one comment. **Send to Larry** in the corner sends every saved one on this page.
+- With the tool on, selecting text shows a **Comment** bubble. It opens a box with the quote, one text field and **Send**,
+  which sends that one comment at once. On a touch screen it also has a × to close it.
+  - ⌘ or Ctrl with Enter sends too, and so does pressing Enter twice. Line breaks that dictation puts in never send.
+  - A comment that could not go stays, and **Send to Larry** in the corner sends every such one on this page.
 - **Chat** in the corner opens the page's conversation: answers, and a box to write without a quote. There Enter is
   Send. Line breaks never send, unlike on the blog: dictation often pastes its text, and pasted text must not send
   itself.
@@ -257,7 +259,7 @@ own thread. The answers show beside the page.
 - That holds for the browser's own help too. Edge sends what is typed in any text box to Microsoft while you type, for its
   text prediction, and a browser may do the same for spelling. The tool's boxes say no to both, so they have no
   predictions and no red lines under words.
-- A message holds the quote, the note with its kind if one was picked (fix, cut, question…), the page's title and its
+- A message holds the quote, the note, the page's title and its
   address, and an id of its own so a retry is recognised. A follow-up also names the card it is about. Its last line says where the quote is: the path to its element
   in tag names and counts, which match it is when the words are there more than once, and up to 30 characters of the page
   on each side. Never an id, a class or another attribute, which can be private. On a feed reader the article's original
@@ -279,8 +281,8 @@ own thread. The answers show beside the page.
   know what you write about it.
 - **It can also search what the tool shows.** `window.find` looks inside a closed shadow root in Chromium, though not in
   WebKit. A match is selected, and a page can stretch a selection and read it. So a page set on it can read everything an open
-  box shows, answers and saved comments included, with nothing selected by you. It finds nothing in a closed box.
-- Otherwise the page finds nothing: not the saved comments, not a closed draft, not the answers. The tool draws in a
+  box shows, answers and kept comments included, with nothing selected by you. It finds nothing in a closed box.
+- Otherwise the page finds nothing: not the comments still kept, not a closed draft, not the answers. The tool draws in a
   closed shadow root and keeps its words in the extension's own storage, never the site's. That storage is on this Mac,
   in the browser's profile, until the comment is sent or discarded.
 - The tool's text selects and copies like any other text, so a page can read what you select there too. That is accepted.
