@@ -3,7 +3,7 @@
 export const CLICK_STEPS = ['sites', 'address', 'password', 'own-tool', 'page-script', 'prepare', 'tool', 'show', 'select', 'close'];
 export const CLICK_RESULTS = ['shown', 'closed', 'refused', 'failed', 'timed-out', 'repeated'];
 export const CLICK_REASONS = [
-  'private-window', 'not-a-web-page', 'not-loaded-yet', 'helper-missing', 'helper-silent', 'no-block-list', 'blocked-site',
+  'private-window', 'not-a-web-page', 'not-loaded-yet', 'helper-missing', 'helper-silent', 'broken-block-list', 'blocked-site',
   'password-field', 'hidden-password-field', 'password-unchecked', 'own-tool', 'already-open', 'pdf', 'old-tool', 'no-start',
   'not-selected', 'not-saved', 'page-refuses',
 ];

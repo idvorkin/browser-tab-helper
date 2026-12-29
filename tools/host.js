@@ -178,7 +178,7 @@ function blockList() {
 
 /** Runs one request of the extension's. The worker has checked the page too; this does not rely on it. */
 async function answerExtension({ ask, page_url, page, title, text, id, reply_to, after, talk, entries }) {
-  // First, since a click that failed for want of a block list is one to log.
+  // First, since a click that failed over a broken block list is one to log.
   if (ask === 'comment-log') {
     writeClicks(entries);
     return { ok: true };

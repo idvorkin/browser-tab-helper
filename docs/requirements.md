@@ -292,14 +292,16 @@ own thread. The answers show beside the page.
 
 **The block list**
 
+- It is optional. Comments start only at your own press, so with no file, or an empty one, no site is blocked.
 - A local file, not in this repo, names the sites where the tool never starts and from which nothing is ever sent or
   read: `~/Library/Application Support/browser-tab-helper/comment-block.json`, such as `["example.com"]`. A name covers
   its subdomains too. An IPv6 address goes in its brackets, and an IPv4 address also covers its form inside IPv6.
 - It is read at every press and at every send, so a change counts at once.
 - The extension checks it before it puts anything of the tool in the page, and the host checks it again before it sends or reads.
 - On a feed reader the article's own site counts too: nothing is sent about an article from a blocked site.
-- **Until the file exists the tool is off everywhere**, and a press opens the list page with how to set it up. The same
-  goes for a file that cannot be read, has an entry that is not a site's name, or is empty: when in doubt, off.
+- **A broken list turns the tool off everywhere**, and a press opens the list page, which says what is wrong. Broken is a
+  file that cannot be read, is not a JSON list, or has an entry that is not a site's name: a typo must not open the sites
+  it was to keep out.
 - On a blocked site a press puts no tool in the page and reads nothing there. A line in the corner says why (see below).
 
 **A press always shows something**

@@ -1,16 +1,22 @@
-// R11: the block list. When in doubt, the tool is off everywhere.
+// R11: the block list. It is optional, and a broken one turns the tool off everywhere.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isBlocked, parseBlockList } from '../src/lib/block-list.js';
 
-test('no list, a broken one and an empty one are all "not set up"', () => {
-  for (const [text, why] of [
-    [null, /no block list/], ['', /not a JSON list/], ['example.com', /not a JSON list/], ['{"example.com":true}', /not a JSON list/],
-    ['"example.com"', /not a JSON list/], ['[]', /empty/],
-  ]) {
+// Source: the request that comments need no block list, since only a press starts them.
+test('with no file, an empty file or an empty list, no web page is blocked', () => {
+  for (const text of [null, '', '\n', '[]']) {
+    const { sites } = parseBlockList(text);
+    assert.equal(isBlocked('https://a.test/', sites), false, JSON.stringify(text));
+    assert.equal(isBlocked('file:///a', sites), true, JSON.stringify(text));
+  }
+});
+
+test('a broken list is "not set up"', () => {
+  for (const text of ['example.com', '["example.com"', '{"example.com":true}', '"example.com"', 'null']) {
     const { sites, problem } = parseBlockList(text);
-    assert.equal(sites, null, String(text));
-    assert.match(problem, why);
+    assert.equal(sites, null, text);
+    assert.match(problem, /not a JSON list/);
   }
 });
 
@@ -55,7 +61,7 @@ test('an IPv4 address and its form inside IPv6 are one site', () => {
   }
 });
 
-test('with no list, or an address that is none, everything is blocked', () => {
-  for (const sites of [null, undefined, []]) assert.equal(isBlocked('https://a.test/', sites), true);
+test('without an answer about the list, or for an address that is none, everything is blocked', () => {
+  for (const sites of [null, undefined]) assert.equal(isBlocked('https://a.test/', sites), true);
   for (const url of ['nonsense', '', undefined, 'file:///a', 'edge://settings']) assert.equal(isBlocked(url, ['example.com']), true, String(url));
 });

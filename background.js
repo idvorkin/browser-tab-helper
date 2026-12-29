@@ -490,7 +490,7 @@ async function toggleComments(tab, onSelection, { step, frames: noteFrames }) {
   if (!sites.ok) {
     await chrome.storage.session.set({ commentSetup: sites.error });
     await openList();
-    return { result: 'refused', reason: sites.sent ? 'helper-silent' : sites.error === HOST_ABSENT ? 'helper-missing' : 'no-block-list' };
+    return { result: 'refused', reason: sites.sent ? 'helper-silent' : sites.error === HOST_ABSENT ? 'helper-missing' : 'broken-block-list' };
   }
   await chrome.storage.session.remove(['commentSetup', 'commentNote']);
   const blocked = refused('blocked-site', 'No comments here: this site is on the block list.');

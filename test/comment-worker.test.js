@@ -163,15 +163,17 @@ test('a page with its own comment tool keeps it, and a page that refuses scripts
   assert.doesNotMatch(JSON.stringify(world.titles), /tok3n/);
 });
 
-test('without a usable block list the press opens the list page with the reason, and touches nothing', async () => {
-  await start({ host: () => ({ ok: false, error: 'the block list is empty' }) });
+// Source: the request that comments need no block list, since only a press starts them.
+test('a broken block list opens the list page with the reason and touches nothing, and with none the tool opens', async () => {
+  await start({ host: () => ({ ok: false, error: 'the block list is not a JSON list' }) });
   await press();
   assert.deepEqual(kinds(), []);
   assert.equal(world.created.length, 1);
-  assert.equal(chrome.storage.session.held[SETUP], 'the block list is empty');
-  await start();
+  assert.equal(chrome.storage.session.held[SETUP], 'the block list is not a JSON list');
+  await start({ host: () => ({ ok: true, sites: [] }) });
   chrome.storage.session.held[SETUP] = 'old';
   await press();
+  assert.equal(kinds().at(-1), 'showComments');
   assert.equal(chrome.storage.session.held[SETUP], undefined, 'gone once it works');
 });
 
@@ -248,8 +250,8 @@ test('a site blocked since the press sends and reads nothing more', async () => 
   world.host = () => ({ ok: true, sites: ['a.test'] });
   assert.match((await send(NOTE)).error, /block list/);
   assert.match((await send({ ask: 'read', page: 'https://a.test/story' })).error, /block list/);
-  world.host = () => ({ ok: false, error: 'there is no block list yet' });
-  assert.match((await send(NOTE)).error, /no block list/);
+  world.host = () => ({ ok: false, error: 'the block list is not a JSON list' });
+  assert.match((await send(NOTE)).error, /not a JSON list/);
   assert.deepEqual(toServer(), []);
 });
 

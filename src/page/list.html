@@ -53,10 +53,10 @@
 
   <section id="comment-setup" class="comment-setup" hidden>
     <h2>Comments are off: <span id="comment-problem"></span></h2>
-    <p>Comment on this page works once the native host runs and a block list names the sites where it must never start.</p>
+    <p>Comment on this page needs the native host. A block list is optional, but a broken one keeps comments off.</p>
     <ol>
       <li>Install the native host, as the README says, and restart the browser.</li>
-      <li>Write the block list, with at least one site. A name covers its subdomains too.
+      <li>If you have a block list, correct it or delete it. A name covers its subdomains too.
         <pre>~/Library/Application Support/browser-tab-helper/comment-block.json
 
 ["work.example", "bank.example"]</pre></li>
