@@ -1,18 +1,33 @@
-// R11: which article is being read, on a site whose address does not say (src/data/article-sites.js). It runs beside
-// comments.js in the extension's own script world, and only on those sites.
+// R11: which article or post is being read, on a site whose address does not say (src/data/article-sites.js). It runs
+// beside comments.js in the extension's own script world, and only on those sites.
 (() => {
   const REST_MS = 200;
   // A reader's keys put an article's top at the top of the list, give or take a rounded pixel and a border.
   const EDGE_PX = 3;
-  const squash = (text, max) => [...(text ?? '').replace(/\s+/g, ' ').trim()].slice(0, max).join('');
-  const links = new Map(); // An article's id to its original address, for a comment sent once the article is gone.
+  const squash = (text, max) => [...(text ?? '').replace(/\s+/g, ' ').trim()].slice(0, max).join('').trimEnd();
+  const links = new Map(); // An article's path to its original address, for a comment sent once the article is gone.
+  const PAGE = 'page'; // Chosen: words in the page that are in no article.
   let rule = null;
   let moved = null;
   let chosen = null;
+  let chosenOn = null; // The path of the page it was chosen on.
   let shown = null;
   let resting = null;
 
-  const all = () => [...document.querySelectorAll(rule.article)];
+  /** The path of an article's own page, from the path of that page or of one below it, such as a photo in it. */
+  const ownPath = (path) => (rule.own && path.match(rule.own)?.[0]) || null;
+
+  /** The path that stands for an article, or null for an element that is none, such as an ad. */
+  const addressOf = (el) => {
+    if (!rule.own) {
+      const id = el.getAttribute(rule.id);
+      return id ? rule.address + encodeURIComponent(id) : null;
+    }
+    const link = [...el.querySelectorAll(rule.link)].find(({ origin, pathname }) => origin === location.origin && ownPath(pathname) === pathname);
+    return link?.pathname ?? null;
+  };
+
+  const all = () => [...document.querySelectorAll(rule.article)].filter(addressOf);
 
   /** The top and bottom of what can be seen of the list, which may scroll inside the page. */
   const viewOf = (el) => {
@@ -31,15 +46,25 @@
     const line = view.top + (view.bottom - view.top) / 4;
     const seen = articles.map((el) => ({ el, box: el.getBoundingClientRect() }))
       .filter(({ box }) => box.height > 0 && box.bottom > view.top + EDGE_PX && box.top < view.bottom);
-    return { seen, view, line, landed: seen.find(({ box }) => Math.abs(box.top - view.top) <= EDGE_PX)?.el };
+    const landed = rule.keys === 'top' ? seen.find(({ box }) => Math.abs(box.top - view.top) <= EDGE_PX)?.el : undefined;
+    return { seen, view, line, landed };
   };
 
+  /** The article being read, or null where that is the page itself. */
   const current = () => {
-    const { seen, line, landed } = look();
-    const open = seen.filter(({ el }) => el.querySelector(rule.open)?.getClientRects().length);
+    // The site has gone on to another page, maybe with the same elements still there.
+    if (rule.own && chosenOn !== location.pathname) chosen = null;
+    const { seen, view, line, landed } = look();
+    const open = rule.open ? seen.filter(({ el }) => el.querySelector(rule.open)?.getClientRects().length) : [];
     if (open.length === 1) return open[0].el;
     if (seen.some(({ el }) => el === chosen)) return chosen;
-    return landed ?? (seen.find(({ box }) => box.bottom > line) ?? seen.at(-1))?.el ?? null;
+    if (!rule.own) return landed ?? (seen.find(({ box }) => box.bottom > line) ?? seen.at(-1))?.el ?? null;
+    const here = ownPath(location.pathname);
+    if (here) return all().find((el) => addressOf(el) === here) ?? null;
+    if (chosen === PAGE) return null;
+    // Above the posts there can be something to read too, such as a profile.
+    const next = seen.find(({ box }) => box.bottom > line);
+    return next && next.box.top < (view.top + view.bottom) / 2 ? next.el : null;
   };
 
   const tellIfMoved = () => {
@@ -49,15 +74,29 @@
     moved();
   };
 
-  const articleAt = (node) => (node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement)?.closest(rule.article);
-  const choose = (node) => {
-    const el = articleAt(node);
-    if (!el) return;
-    chosen = el;
+  const articleAt = (node) => {
+    const el = (node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement)?.closest(rule.article);
+    return el && addressOf(el) ? el : null;
+  };
+  const choose = (what) => {
+    if (!what) return;
+    chosen = what;
+    chosenOn = location.pathname;
     tellIfMoved();
   };
-  const onSelection = () => choose(getSelection().anchorNode);
-  const onMouse = ({ target }) => choose(target);
+  /** What is selected: an article, or the page where its articles are not all there is to comment on. */
+  const selected = () => {
+    const { anchorNode, isCollapsed } = getSelection();
+    return articleAt(anchorNode) ?? (rule.own && !isCollapsed ? PAGE : null);
+  };
+  const onSelection = () => {
+    if (chosen === PAGE) {
+      chosen = null;
+      tellIfMoved();
+    }
+    choose(selected());
+  };
+  const onTouched = ({ target }) => choose(articleAt(target));
 
   // Only once it rests: on its way a scroll passes the tops of other articles.
   const onRest = () => {
@@ -66,7 +105,10 @@
     const held = !selection.isCollapsed && articleAt(selection.anchorNode) === chosen;
     const box = seen.find(({ el }) => el === chosen)?.box;
     if (landed) chosen = landed;
-    else if (!held && box && box.bottom <= line && box.top < view.top) chosen = null; // Read to its end, and past.
+    else if (chosen === PAGE) {
+      const words = selection.rangeCount ? selection.getRangeAt(0).getBoundingClientRect() : null;
+      if (!words || words.bottom <= 0 || words.top >= innerHeight) chosen = null;
+    } else if (!held && box && box.bottom <= line && box.top < view.top) chosen = null; // Read to its end, and past.
     tellIfMoved();
   };
   const onScroll = () => {
@@ -76,19 +118,27 @@
 
   const listen = (change) => {
     document[change]('selectionchange', onSelection);
-    document[change]('mousedown', onMouse, true);
+    document[change]('mousedown', onTouched, true);
+    if (rule.keys === 'focus') document[change]('focusin', onTouched);
     // A scroll inside an element is heard only on its way down.
     document[change]('scroll', onScroll, true);
   };
 
-  const linkOf = (el) => el?.querySelector(rule.link);
+  /** Its title: its own words and who they are from. The server cuts one at 200, so the name keeps its room. */
+  const titleOf = (el, address) => {
+    const from = rule.own
+      ? `@${address.match(rule.own)[1]}`
+      : (el.querySelector(rule.feed) ?? (new RegExp(rule.feedPage.path).test(location.pathname) ? document.querySelector(rule.feedPage.name) : null))?.textContent;
+    return [squash(el.querySelector(rule.own ? rule.words : rule.link)?.textContent, 130), squash(from, 60)].filter(Boolean).join(' · ');
+  };
 
   globalThis.browserTabHelperArticles = {
     /** `onMove` is called when another article is being read. */
     start(siteRule, onMove) {
       rule = siteRule;
       moved = onMove;
-      chosen = articleAt(getSelection().anchorNode) ?? null;
+      chosen = selected();
+      chosenOn = location.pathname;
       shown = current();
       listen('addEventListener');
     },
@@ -98,26 +148,26 @@
       listen('removeEventListener');
     },
 
-    /** The article as the comment tool wants a page, or null where there is none. */
+    /** The article as the comment tool wants a page, or null where the page itself is meant. */
     page() {
       const el = current();
-      const id = el?.getAttribute(rule.id);
-      if (!id) return null;
-      const link = linkOf(el);
-      if (link) links.set(id, link.href);
-      const feed = el.querySelector(rule.feed)
-        ?? (new RegExp(rule.feedPage.path).test(location.pathname) ? document.querySelector(rule.feedPage.name) : null);
-      // The server cuts a title at 200, so the feed's name keeps its room.
-      const title = [squash(link?.textContent, 130), squash(feed?.textContent, 60)].filter(Boolean).join(' · ');
-      return { permalink: rule.address + encodeURIComponent(id), title: title || document.title };
+      // On its own page an article may be out of the document, scrolled far away.
+      const address = el ? addressOf(el) : ownPath(location.pathname);
+      if (!address) return null;
+      if (el && !rule.own) {
+        const link = el.querySelector(rule.link);
+        if (link) links.set(address, link.href);
+      }
+      return { permalink: address, title: (el && titleOf(el, address)) || document.title };
     },
 
-    /** The original address of the article that page() gave this address, or undefined. */
+    /** The original address of the article that page() gave this path, or undefined where it has none but that. */
     original(address) {
-      const { pathname } = new URL(address);
-      if (!pathname.startsWith(rule.address)) return undefined;
-      const id = decodeURIComponent(pathname.slice(rule.address.length));
-      return linkOf(all().find((el) => el.getAttribute(rule.id) === id))?.href ?? links.get(id);
+      if (rule.own) return undefined;
+      return all().find((el) => addressOf(el) === address)?.querySelector(rule.link)?.href ?? links.get(address);
     },
+
+    /** [path, original address] of every article page() gave. */
+    originals: () => [...links],
   };
 })();

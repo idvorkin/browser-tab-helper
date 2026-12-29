@@ -76,6 +76,30 @@
   const retry = () => {
     for (const key of [...unsaved]) save(key);
   };
+
+  // An article's original address, under the path that stands for the article. After a reload the article may be nowhere
+  // in the page, and what was written about it still needs the address: to carry it, and for the block list.
+  const ORIGINAL = 'original:';
+  // The tool's note that something went from a page. It stays long after the words are gone.
+  const SENT_FROM = 'blogAnnotateSentFrom:';
+  const originalOf = (path) => articles?.original(path) ?? words.get(ORIGINAL + path);
+  /** Keeps the original address of each article that words not sent yet are about, and of no other. */
+  const keepOriginals = () => {
+    if (!articles) return;
+    // The tool names the article in the words' key or beside them.
+    const unsent = [...words].filter(([key]) => !key.startsWith(ORIGINAL) && !key.startsWith(SENT_FROM)).flat().join('\n');
+    const isAbout = (path) => unsent.split(path).slice(1).some((rest) => !/^[\w%-]/.test(rest));
+    for (const [path, link] of articles.originals()) {
+      if (words.get(ORIGINAL + path) === link || !isAbout(path)) continue;
+      words.set(ORIGINAL + path, link);
+      save(ORIGINAL + path);
+    }
+    for (const key of [...words.keys()]) {
+      if (!key.startsWith(ORIGINAL) || isAbout(key.slice(ORIGINAL.length))) continue;
+      words.delete(key);
+      save(key);
+    }
+  };
   /**
    * A throw means: not taken, and the copy is as it was. The tool then keeps the words where they are, in the box or in
    * its memory, and offers them again. Taking them here as well would make it add the same comment at every press.
@@ -93,6 +117,7 @@
       words.set(key, value);
     } else words.delete(key);
     save(key);
+    keepOriginals();
   };
   const storage = {
     getItem: (key) => words.get(String(key)) ?? null,
@@ -228,7 +253,7 @@
     nudge.remove();
   };
   const original = (address) => {
-    const article = articles?.original(address);
+    const article = originalOf(new URL(address).pathname);
     return article ? { article } : {};
   };
 

@@ -86,7 +86,7 @@ export class Browser {
     // --disable-renderer-backgrounding: macOS runs a background tab's renderer at its lowest priority, and on a busy
     // computer such a tab took over 15 s to answer.
     const child = spawn(findChromium(), [
-      '--headless=new', '--use-fake-device-for-media-stream', '--host-resolver-rules=MAP theoldreader.com 127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`,
+      '--headless=new', '--use-fake-device-for-media-stream', '--host-resolver-rules=MAP theoldreader.com 127.0.0.1, MAP x.com 127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`,
       `--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`,
       '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check',
       '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-renderer-backgrounding', '--window-size=1200,800',
@@ -266,6 +266,27 @@ function startPages() {
           });
           for (const toggle of document.querySelectorAll('[data-list-toggle]')) toggle.onclick = () => go(toggle.parentElement);
         </script>`;
+    }
+    // X, with made-up posts. The elements are as X serves them: a quoted post inside the one that quotes it, under a link of
+    // its own that has no words, and a post's own link last on its own page. An ad has no such link.
+    if (req.headers.host.startsWith('x.com')) {
+      const by = (who, name) => `<a href="/${who}"><div dir="auto">${name}</div></a> <a tabindex="-1" href="/${who}"><span dir="ltr">@${who}</span></a>`;
+      const post = ({ who, name, id, words, quoted = '', height = 300 }) => {
+        const isOpen = pathname.includes(`/status/${id}`);
+        const time = `<a href="/${who}/status/${id}">${isOpen ? '8:29 AM · Dec 28, 2026' : '6h'}</a>`;
+        return `<li><div><article role="none" tabindex="0" id="p${id}" style="display:block;height:${height}px">${by(who, name)} ${isOpen ? '' : time}
+          <div dir="auto" lang="en"><span>${words}</span></div>${quoted}<a href="/${who}/status/${id}/photo/1"><span>View media</span></a>${isOpen ? time : ''}</article></div></li>`;
+      };
+      const quoted = `<div style="position:relative"><a href="/bo/status/303" aria-hidden="true" tabindex="-1" style="position:absolute;inset:0"></a>
+        <article role="none"><div role="link">Bo @bo <div dir="auto" lang="en"><span>Bread is only flour.</span></div></div></article></div>`;
+      const ad = '<li><div><article role="none" id="ad" style="display:block;height:300px"><a href="/flour">Flour Inc</a> Ad <div lang="en"><span>Buy flour</span></div></article></div></li>';
+      const second = post({ who: 'ada', name: 'Ada', id: 102, words: 'It is  more than that.', quoted });
+      const rest = pathname.includes('/status/')
+        ? second + post({ who: 'cy', name: 'Cy', id: 401, words: 'Water too.', height: 120 })
+        : `<div style="height:400px"><h2>Ada</h2><div id="bio">I bake in the mornings.</div></div>
+          ${post({ who: 'ada', name: 'Ada', id: 101, words: 'The oven is hot.' })}${second}${ad}${post({ who: 'ada', name: 'Ada', id: 103, words: 'Out of salt.', height: 120 })}${post({ who: 'ada', name: 'Ada', id: 104, words: 'Good night.' })}`;
+      body = `<!doctype html><meta charset=utf-8><title>Ada (@ada) / X</title><style>body{margin:0;font:16px sans-serif}ul{list-style:none;margin:0;padding:0 0 900px}
+        header{position:sticky;top:0;height:53px;background:#fff}</style><header>Posts</header><ul>${rest}</ul>`;
     }
     // The shape of a page with its own comments: the ids, the bubble, and a composer that sends on Save when ticked.
     if (pathname.startsWith('/comments')) {
@@ -1400,63 +1421,83 @@ async function main() {
     }
   });
 
-  // Source: Igor's request that a comment made in The Old Reader says which article it is about.
-  await check('R11 in The Old Reader a comment and the chat belong to the article being read, however it was reached', async () => {
-    const chats = [];
-    const chat = http.createServer((req, res) => {
+  /** A stand-in for the chat's server, set up for the host, with a block list. */
+  const startChat = async () => {
+    const got = [];
+    const server = http.createServer((req, res) => {
       let posted = '';
       req.on('data', (chunk) => { posted += chunk; });
       req.on('end', () => {
-        chats.push({ url: req.url, body: posted && JSON.parse(posted) });
+        got.push({ url: req.url, body: posted && JSON.parse(posted) });
         res.end(JSON.stringify({ ok: true, messages: [], receipts: {} }));
       });
     });
-    await new Promise((done) => chat.listen(0, '127.0.0.1', done));
-    const reader = `http://theoldreader.com:${new URL(base).port}`;
-    const threads = () => chats.filter(({ url }) => url.startsWith('/page-chat?')).map(({ url }) => new URL(url, 'http://x').searchParams.get('page'));
-    const chatIsOn = (id, how) => until(`the chat of ${id}, ${how}`, () => threads().at(-1) === `${reader}/posts/${id}`);
-    const openReader = async (path, first = '') => {
-      const url = `${reader}${path}`;
-      const tab = await inWorker(`return (await chrome.tabs.create({ url: '${url}' })).id`);
-      const session = await browser.page(url);
-      await until('the page', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
-      await browser.send('Page.bringToFront', {}, session);
-      await browser.evalIn(session, first);
-      await inWorker(`chrome.contextMenus.onClicked.dispatch({ menuItemId: 'comment-page' }, await chrome.tabs.get(${tab}))`);
-      const inTool = (what) => inWorker(`return (await chrome.scripting.executeScript({ target: { tabId: ${tab} }, args: [${JSON.stringify(what)}], func: ([id, value]) => {
-        const node = window.annotateRoot?.querySelector('#' + id);
-        if (!node?.getClientRects().length) return false;
-        if (value === null) node.click();
-        else node.value = value;
-        return true;
-      } }))[0].result`);
-      const clickTool = (id) => until(id, () => inTool([id, null]));
-      const click = async (css) => {
-        const { x, y } = await browser.evalIn(session, `(() => { const { x, y } = document.querySelector(${JSON.stringify(css)}).getBoundingClientRect(); return { x: x + 5, y: y + 5 }; })()`);
-        for (const type of ['mousePressed', 'mouseReleased']) await browser.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, session);
-      };
-      const comment = async (css, words) => {
-        const before = chats.filter(({ body }) => body).length;
-        await browser.evalIn(session, `{ const words = document.querySelector(${JSON.stringify(css)}); words.scrollIntoView({ block: 'center' }); getSelection().selectAllChildren(words); document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); }`);
-        await clickTool('blog-annot-btn');
-        await until('the note box', () => inTool(['blog-annot-text', words]));
-        await clickTool('blog-annot-send-one');
-        await until('the comment', () => chats.filter(({ body }) => body).length > before);
-        return chats.findLast(({ body }) => body).body;
-      };
-      await until('the tool', () => inWorker(`return (await chrome.scripting.executeScript({ target: { tabId: ${tab} }, func: () => Boolean(window.annotateRoot?.querySelector('#blog-annot-chat-toggle')?.getClientRects().length) }))[0].result`));
-      return { session, clickTool, click, comment };
+    await new Promise((done) => server.listen(0, '127.0.0.1', done));
+    writeFileSync(chatConfig, JSON.stringify({ url: `http://127.0.0.1:${server.address().port}`, token: 'stand-in' }), { mode: 0o600 });
+    writeFileSync(commentBlock, JSON.stringify(['work.example']));
+    const messages = () => got.filter(({ body }) => body).map(({ body }) => body);
+    const lastRead = () => got.findLast(({ url }) => url.startsWith('/page-chat?'));
+    return {
+      got, messages,
+      nextMessage: async (act) => {
+        const before = messages().length;
+        await act();
+        await until('the message', () => messages().length > before);
+        return messages().at(-1);
+      },
+      isOn: (address, how) => until(`the chat of ${address}, ${how}`, () => lastRead() && new URL(lastRead().url, 'http://x').searchParams.get('page') === address),
+      stop: () => { server.closeAllConnections(); server.close(); },
     };
+  };
+  /** The comment tool on the page in this tab, and what a person does there. */
+  const putToolOn = async (tab, session) => {
+    await until('the page', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
+    await browser.send('Page.bringToFront', {}, session);
+    await inWorker(`chrome.contextMenus.onClicked.dispatch({ menuItemId: 'comment-page' }, await chrome.tabs.get(${tab}))`);
+    const inTool = (what) => inWorker(`return (await chrome.scripting.executeScript({ target: { tabId: ${tab} }, args: [${JSON.stringify(what)}], func: ([css, value]) => {
+      const node = window.annotateRoot?.querySelector(css);
+      if (!node?.getClientRects().length) return false;
+      if (value === 'click') node.click();
+      else if (value) node.value = value.words;
+      return node.textContent || true;
+    } }))[0].result`);
+    const clickTool = (css) => until(css, () => inTool([css, 'click']));
+    const click = async (css) => {
+      const { x, y } = await browser.evalIn(session, `(() => { const { x, y } = document.querySelector(${JSON.stringify(css)}).getBoundingClientRect(); return { x: x + 5, y: y + 5 }; })()`);
+      for (const type of ['mousePressed', 'mouseReleased']) await browser.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, session);
+    };
+    /** Highlights all the words of an element and comments on them, ending with this button. */
+    const comment = async (css, words, button = '#blog-annot-send-one') => {
+      await browser.evalIn(session, `{ const words = document.querySelector(${JSON.stringify(css)}); words.scrollIntoView({ block: 'center' }); getSelection().selectAllChildren(words); document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); }`);
+      await clickTool('#blog-annot-btn');
+      await until('the note box', () => inTool(['#blog-annot-text', { words }]));
+      await clickTool(button);
+    };
+    await until('the tool', () => inTool(['#blog-annot-chat-toggle']));
+    return { tab, session, inTool, clickTool, click, comment };
+  };
+  const openWithTool = async (url, first = '') => {
+    const tab = await inWorker(`return (await chrome.tabs.create({ url: '${url}' })).id`);
+    const session = await browser.page(url);
+    await until('the page', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
+    await browser.evalIn(session, first);
+    return putToolOn(tab, session);
+  };
+
+  // Source: Igor's request that a comment made in The Old Reader says which article it is about.
+  await check('R11 in The Old Reader a comment and the chat belong to the article being read, however it was reached', async () => {
+    const chat = await startChat();
+    const reader = `http://theoldreader.com:${new URL(base).port}`;
+    const chatIsOn = (id, how) => chat.isOn(`${reader}/posts/${id}`, how);
     try {
-      writeFileSync(chatConfig, JSON.stringify({ url: `http://127.0.0.1:${chat.address().port}`, token: 'stand-in' }), { mode: 0o600 });
-      writeFileSync(commentBlock, JSON.stringify(['work.example']));
-      const { session, clickTool, click, comment } = await openReader('/feeds/52a1b2c3');
+      const { session, clickTool, click, comment: write } = await openWithTool(`${reader}/feeds/52a1b2c3`);
+      const comment = (css, words) => chat.nextMessage(() => write(css, words));
       const second = await comment('#post5f02 .content-body p', 'is it?');
       equal([second.page_url, second.title], [`${reader}/posts/5f02`, 'Why bread & butter work · The Bread Letter']);
       ok(second.text.startsWith('"A cool rise gives flavour." — is it?\n'), second.text);
       ok(second.text.endsWith('\nArticle: https://bread.example/butter'), second.text);
 
-      await clickTool('blog-annot-chat-toggle');
+      await clickTool('#blog-annot-chat-toggle');
       await chatIsOn('5f02', 'where the comment was made');
       const third = await comment('#post5f03 .content-body p', 'and this');
       equal([third.page_url, third.title], [`${reader}/posts/5f03`, 'Salt · Kitchen notes'], 'the article has its feed\'s name on it');
@@ -1482,15 +1523,82 @@ async function main() {
       await chatIsOn('5f03', 'on with j again');
 
       // One is open, and the title above it is the one a quarter of the way down.
-      const list = await openReader('/feeds/52a1b2c4?list', "document.querySelector('#post5f02 [data-list-toggle]').click(); document.querySelector('.slide').scrollTop = 0");
-      await list.clickTool('blog-annot-chat-toggle');
+      const list = await openWithTool(`${reader}/feeds/52a1b2c4?list`, "document.querySelector('#post5f02 [data-list-toggle]').click(); document.querySelector('.slide').scrollTop = 0");
+      await list.clickTool('#blog-annot-chat-toggle');
       await chatIsOn('5f02', 'open in the list');
       await list.click('#post5f01 [data-list-toggle]');
       await chatIsOn('5f01', 'opened in the list');
-      ok(!JSON.stringify(chats).includes('tok3n'), 'nothing private from the links');
+      ok(!JSON.stringify(chat.got).includes('tok3n'), 'nothing private from the links');
     } finally {
-      chat.closeAllConnections();
-      chat.close();
+      chat.stop();
+    }
+  });
+
+  // Source: Igor's request that the address of a reader's article is kept with a saved comment, so that one sent after a
+  // reload has it and is still held against the block list.
+  await check('R11 a comment saved in The Old Reader has its article\'s address after a reload too, and so has the block list', async () => {
+    const chat = await startChat();
+    const reader = `http://theoldreader.com:${new URL(base).port}`;
+    try {
+      const { tab, session, comment, inTool } = await openWithTool(`${reader}/feeds/52a1b2c5`);
+      await comment('#post5f02 .content-body p', 'for later', '#blog-annot-save');
+      await until('it is saved', () => inWorker("return JSON.stringify(await chrome.storage.local.get(null)).includes('for later')"));
+      equal(await inTool(['#blog-annot-text']), false, 'the box is closed');
+
+      // The article's own page in the reader, where nothing says where the article came from.
+      await browser.send('Page.navigate', { url: `${reader}/posts/5f02` }, session);
+      await until('its page', () => browser.evalIn(session, "location.pathname === '/posts/5f02' && !document.querySelector('.post')"));
+      const { clickTool } = await putToolOn(tab, session);
+      writeFileSync(commentBlock, JSON.stringify(['bread.example']));
+      await clickTool('#blog-annot-send');
+      await until('it says why not', async () => /block list/.test(JSON.stringify(await inTool(['#blog-annot-modal']))));
+      equal(chat.messages(), [], 'nothing about an article from a blocked site');
+      writeFileSync(commentBlock, JSON.stringify(['work.example']));
+      const { page_url, text } = await chat.nextMessage(() => clickTool('#blog-annot-send'));
+      equal(page_url, `${reader}/posts/5f02`);
+      ok(text.endsWith('\nArticle: https://bread.example/butter'), text);
+      await until('nothing of it stays', () => inWorker("return !JSON.stringify(await chrome.storage.local.get(null)).includes('bread.example')"));
+    } finally {
+      chat.stop();
+    }
+  });
+
+  // Source: Igor's "And then do special case handling for X if required", to say which post he is on.
+  await check('R11 on X a comment and the chat belong to the post, in a list and on a post\'s own page', async () => {
+    const chat = await startChat();
+    const x = `http://x.com:${new URL(base).port}`;
+    try {
+      const list = await openWithTool(`${x}/ada`);
+      const comment = (css, words) => chat.nextMessage(() => list.comment(css, words));
+      const second = await comment('#p102 [lang]', 'is it?');
+      equal([second.page_url, second.title], [`${x}/ada/status/102`, 'It is more than that. · @ada']);
+      ok(second.text.startsWith('"It is more than that." — is it?\n'), second.text);
+      const bio = await comment('#bio', 'me too');
+      equal([bio.page_url, bio.title], [`${x}/ada`, 'Ada (@ada) / X'], 'words above the posts are about the page');
+      equal((await comment('#ad [lang]', 'no')).page_url, `${x}/ada`, 'an ad is no post');
+      await comment('#p103 [lang]', 'here');
+      await comment('#p104 [lang]', 'there');
+
+      await list.clickTool('#blog-annot-chat-toggle');
+      await chat.isOn(`${x}/ada/status/104`, 'where the last comment was made');
+      await browser.evalIn(list.session, 'getSelection().removeAllRanges(); scrollTo(0, 0)');
+      await chat.isOn(`${x}/ada`, 'at the top, with the first post low in the window');
+      await browser.evalIn(list.session, "scrollTo(0, document.querySelector('#p102').offsetTop - 60)");
+      await chat.isOn(`${x}/ada/status/102`, 'scrolled to');
+      // Its own keys give a post the focus. This one is too short to reach the line a quarter of the way down.
+      await browser.evalIn(list.session, "scrollTo(0, document.querySelector('#p103').offsetTop - 60); document.querySelector('#p103').focus({ preventScroll: true })");
+      await chat.isOn(`${x}/ada/status/103`, 'in focus');
+      // X goes from a list to a post without loading a page, and the post in focus may still be there.
+      await browser.evalIn(list.session, "history.pushState(null, '', '/ada/status/102'); document.querySelector('#p101').remove()");
+      await chat.isOn(`${x}/ada/status/102`, 'on its own page, without a load');
+
+      const own = await openWithTool(`${x}/ada/status/102/photo/1`);
+      const commentThere = (css, words) => chat.nextMessage(() => own.comment(css, words));
+      equal((await commentThere('article article [lang]', 'says who?')).page_url, `${x}/ada/status/102`, 'a quoted post belongs to the one that quotes it');
+      const reply = await commentThere('#p401 [lang]', 'yes');
+      equal([reply.page_url, reply.title], [`${x}/cy/status/401`, 'Water too. · @cy']);
+    } finally {
+      chat.stop();
     }
   });
 

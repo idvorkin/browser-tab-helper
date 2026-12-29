@@ -66,7 +66,7 @@ function page({ href = 'https://a.test/story', held = {}, fails = false, stale =
   // What annotate.js does as far as this script can tell.
   const boot = () => { context.blogAnnotate = { close: () => { if (state.closes.ok) context.blogAnnotate = undefined; return state.closes; } }; };
   const retry = async () => { for (const fn of timers.splice(0)) fn(); await settle(); };
-  return { context, state, tool, boot, retry, changed, listeners, url, async open(names = []) { const out = await tool.prepare(names); boot(); return out.ok ? tool.show() : out; } };
+  return { context, state, tool, boot, retry, changed, listeners, url, async open(names = [], articleRule) { const out = await tool.prepare(names, articleRule); boot(); return out.ok ? tool.show() : out; } };
 }
 
 test('the tool gets a closed root, an own way to send, and its host only once it runs', async () => {
@@ -299,6 +299,48 @@ test('a tool left over from before an extension reload is not doubled', async ()
   const it = page({ stale: true });
   assert.match((await it.open()).error, /reload this page/i);
   assert.equal(it.state.attached.length, 0);
+});
+
+/** A feed reader's page, where articles.js knows these articles: [the path that stands for one, its original address]. */
+async function reader(originals, held) {
+  const it = page({ held });
+  it.context.browserTabHelperArticles = {
+    start() {}, stop() {}, page: () => null, originals: () => originals, original: (path) => new Map(originals).get(path),
+  };
+  await it.open([], {});
+  return it;
+}
+const kept = (it) => Object.fromEntries(Object.entries(it.state.held).filter(([, value]) => String(value).startsWith('https://')));
+
+// Source: the request that an article's original address is kept with a saved comment, so that one sent after a reload has it.
+test('the original address of an article is there for its words after a reload, for a comment and a recording', async () => {
+  const first = await reader([['/posts/5f0', 'https://bread.test/other'], ['/posts/5f02', 'https://bread.test/rise']]);
+  first.context.annotateTransport.storage.setItem('blogAnnotateBuffer', JSON.stringify([{ permalink: '/posts/5f02', comment: 'for later' }]));
+  await settle();
+  assert.deepEqual(kept(first), { 'comments|https://a.test|original:/posts/5f02': 'https://bread.test/rise' }, 'and no address of an article without words');
+
+  const again = await reader([], first.state.held);
+  await again.context.annotateTransport.send({ page_url: 'https://a.test/posts/5f02', title: 'T', text: 'w', id: 'i' });
+  await again.context.annotateTransport.talk.send({ page_url: 'https://a.test/posts/5f02', title: 'T' });
+  await again.context.annotateTransport.send({ page_url: 'https://a.test/posts/5f03', title: 'T', text: 'w', id: 'j' });
+  assert.deepEqual(again.state.sent.map(({ ask, article }) => [ask, article]), [
+    ['send', 'https://bread.test/rise'], ['talk-send', 'https://bread.test/rise'], ['send', undefined],
+  ]);
+});
+
+test('the original address of an article is kept as long as words about it are not sent, and no longer', async () => {
+  const it = await reader([['/posts/5f02', 'https://bread.test/rise']]);
+  const { storage } = it.context.annotateTransport;
+  // The names are the tool's own. A draft in the chat's box has its article only there.
+  storage.setItem('blogAnnotateDraft:chat|https://a.test/posts/5f02', 'half a');
+  storage.setItem('blogAnnotateBuffer', JSON.stringify([{ permalink: '/posts/5f02', comment: 'one' }]));
+  storage.removeItem('blogAnnotateBuffer');
+  await settle();
+  assert.deepEqual(Object.values(kept(it)), ['https://bread.test/rise'], 'the draft is left');
+  storage.setItem('blogAnnotateSentFrom:https://a.test/posts/5f02', '1');
+  storage.removeItem('blogAnnotateDraft:chat|https://a.test/posts/5f02');
+  await settle();
+  assert.deepEqual(kept(it), {}, 'the note that something was sent from there is not words');
 });
 
 // "Words are never lost" (R11): the tool drops a comment once an answer does not say ok: false.

@@ -254,7 +254,7 @@ own thread. The answers show beside the page.
   address comes after that. Nothing else.
 - A recording holds the sound, the page's title and address, and the trace: for each thing the pointer was over, its tag,
   the heading above it and the first 160 characters of its text. So text you only passed over goes too. No id and no
-  file name does.
+  file name does. On a feed reader the article's original address is in the title.
 - The microphone is on only between Talk and Stop. It goes off when the tool, the tab or the page goes, and nothing of
   that recording is sent.
 - The address goes without its `#` part, a user name or password, and its whole query. The only exception is a short
@@ -339,21 +339,31 @@ own thread. The answers show beside the page.
   extension's; a password field shown as plain text without `autocomplete`; a login that asks for the name first and the
   password on the next page; a one-time code or card number. The host cannot check any of this, unlike the block list.
 
-**An article in a feed reader**
+**One of many on a page: an article in a feed reader, a post on X**
 
-- A feed reader shows other sites' articles, and its address names the feed, not the article. There a comment, a recording
-  and the chat belong to the article: its own thread, and a title of the article's title and its feed's name.
-- A comment also ends with the article's original address, cut down like any other. It is left out when the message has no
-  room for it. The thread has the reader's own address of the article, since cut-down original addresses can be the same
-  for two articles.
-- Which article: in a list of titles, the one that is open. Otherwise the one you last clicked, selected in or moved to
-  with the reader's own keys, until you scroll past it. Otherwise the one a quarter of the way down the list. The open
-  chat follows. A note box stays with the article it was opened on.
-- The rules are a few lines a site, in `src/data/article-sites.js`. On it now: The Old Reader. No other site gets
+- The address of a feed or a list of posts does not say which one is meant. There a comment, a recording and the chat
+  belong to the article or the post: its own thread, and a title of its own.
+- The rules are a few lines a site, in `src/data/article-sites.js`. On it now: The Old Reader and X. No other site gets
   `src/content/articles.js`, which reads them.
-- A recording carries the title and the feed, but not the original address.
-- A comment saved, then sent after a reload while its article is not on the page, goes without the original address. The
-  block list then knows only the reader's site, so put the reader on the list if it shows feeds that must stay private.
+- Which one: the one you last clicked, selected in or moved to with the site's own keys, until you scroll past it.
+  Otherwise the one a quarter of the way down. The open chat follows. A note box stays with the one it was opened on.
+- In a feed reader:
+  - The title is the article's title and its feed's name.
+  - In a list of titles, the article is the one that is open.
+  - A comment also ends with the article's original address, cut down like any other. It is left out when the message has
+    no room for it. The thread has the reader's own address of the article, since cut-down original addresses can be the
+    same for two articles.
+  - A recording has the original address at the end of its title, since the server passes on nothing else that could hold
+    it. The title is shortened for it, but the address is left out where under 40 characters of the title would remain.
+  - The original address is stored with words not sent yet, so it still goes with them, and still counts for the block
+    list, after a reload when the article is not on the page. It is deleted once no such words are left.
+- On X:
+  - The address is the post's own, and the title is its first words and its author's name.
+  - Words in no post, such as a profile's, belong to the page. So does the chat while the first post is still low in the
+    window, and a comment on an ad.
+  - On a post's own page the chat is about that post, however far down the replies you are. A comment on a reply belongs
+    to the reply.
+  - A quoted post belongs to the post that quotes it.
 
 **Edge cases**
 
