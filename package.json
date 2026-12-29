@@ -13,8 +13,10 @@
   "scripts": {
     "test": "node --test \"test/*.test.js\"",
     "test:e2e": "node test/e2e/run.js",
+    "test-release": "npm run test:e2e && node --test --test-skip-pattern=\"it is what the blog has on main now\" \"test/*.test.js\"",
     "test:webkit": "bun test/e2e/webkit.js",
     "update-annotate": "node tools/update-annotate.js",
+    "update": "node tools/update.js",
     "host": "node tools/host.js",
     "bridge": "node tools/bridge.js",
     "ask": "node tools/ask.js"

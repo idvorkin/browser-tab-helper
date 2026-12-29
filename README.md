@@ -29,8 +29,8 @@ Node 22 or later.
    the last host started takes the socket, and another gets it only when that one stops.
 
 To run it from a folder that no branch switch or clean-up touches, load a copy instead, and install the host from that
-copy too. The same line updates it later; with Developer mode on, the extension then reloads itself within a minute.
-After a change in `tools/` alone, reload it by hand, or the old host keeps running:
+copy too. The same line updates it later; with Developer mode on, the extension then reloads itself within a minute, and
+its host with it:
 
 ```bash
 D="$HOME/Applications/Edge extensions/browser-tab-helper"; mkdir -p "$D" && git archive HEAD | tar -x -C "$D"
@@ -38,6 +38,26 @@ D="$HOME/Applications/Edge extensions/browser-tab-helper"; mkdir -p "$D" && git 
 
 The id comes from the folder's path, so a copy is a new extension to the browser, with settings of its own. Remove the
 one loaded from the checkout.
+
+### Updates by themselves
+
+With a git checkout loaded and Developer mode on, this Mac can keep that checkout at the newest tested version:
+
+```bash
+node tools/update.js on        # look every 5 minutes, from login on; `off` stops it
+node tools/update.js status    # what the last look found
+node tools/update.js back      # the version before the last move; the one left is not taken again, a newer one is
+node tools/update.js hotfix    # take main at once, and test it after that
+node tools/update.js again     # test a version that failed, or was left, once more
+```
+
+Each look compares the checkout with this repo's main. A new version is first tested in a scratch copy (`npm run
+test-release`, about 4 minutes), and the checkout moves only when it passes. When a version fails twice, or this Mac cannot
+test, the checkout stays and a notification says so. A checkout with changes or commits of its own is left alone.
+
+The tests need a Chromium: Playwright's (`npx playwright install chromium`), or the one `$CHROMIUM` names when you run `on`.
+Run `on` again after moving the checkout. The log is `~/Library/Logs/browser-tab-helper/update.log`; the output of the last
+tests is in `~/Library/Application Support/browser-tab-helper/update/`.
 
 The toolbar icon (or the extension's Options entry) opens the list page. The red badge counts tabs that could close
 with nothing lost.
@@ -274,6 +294,7 @@ window. `activate` first if that matters. `type` and `key` are not affected.
 ```bash
 npm test             # every unit test, no dependencies and no browser
 npm run test:e2e     # the extension in a throwaway headless Chromium; about 3 minutes
+npm run test-release # what a version must pass before a Mac takes it by itself: both of the above
 npm run test:webkit  # optional: the comment tool in the Mac's own WebKit, with no window; needs bun 1.4 and nothing else
 ```
 
@@ -285,7 +306,8 @@ a test enforces that for `src/lib` and `src/data`. A new file must also go in
 [`src/page/list.html`](src/page/list.html). Tests fail when either drifts.
 
 The extension reloads itself within about 30 s of any change to a watched file, the manifest included. The switch is at
-the bottom of the list page. The banner is injected fresh each time, so an edit to it takes effect on the next duplicate
+the bottom of the list page. The native host's files are watched too, since only a reload starts a new host. A reload waits
+while the comment tool holds a recording or words typed in the last 10 minutes. The banner is injected fresh each time, so an edit to it takes effect on the next duplicate
 even with that switched off.
 
 The watcher runs in the worker, so a syntax error in `background.js` or anything it imports stops the watcher too. Fix the

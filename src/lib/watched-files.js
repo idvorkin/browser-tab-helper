@@ -1,5 +1,5 @@
 // R9: what the self-reload watches. A service worker cannot list a directory, so the list is written out and a test
-// keeps it equal to what is on disk.
+// keeps it equal to what is on disk. The native host's own files are in it because only a reload starts a new host.
 export const WATCHED_FILES = [
   'manifest.json',
   'background.js',
@@ -43,4 +43,8 @@ export const WATCHED_FILES = [
   'src/page/recorder.html',
   'src/page/recorder.js',
   'src/vendor/annotate.js',
+  'tools/click-log.js',
+  'tools/cockpit.js',
+  'tools/entry.js',
+  'tools/host.js',
 ];

@@ -3,7 +3,7 @@
 //
 // Uses Playwright's cached Chromium or the binary in $CHROMIUM, never an installed Chrome: always --headless=new, a
 // temp profile, a mock keychain, and temp paths for the socket, host manifest and log. Pages come from a local server.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createBridge } from '../../tools/bridge.js';
 import { isEntryPoint } from '../../tools/entry.js';
 import { extensionIdForPath, installHost } from '../../tools/host.js';
+import { CANNOT_TEST } from '../../tools/update.js';
 import { CARDS_ANSWER } from '../cards-answer.js';
 
 const CHECKOUT = realpathSync(fileURLToPath(new URL('../../', import.meta.url))).replace(/\/$/, '');
@@ -33,7 +34,7 @@ function findChromium() {
       }
     }
   }
-  throw new Error('No Chromium. Set $CHROMIUM to a Chromium binary.');
+  throw Object.assign(new Error('No Chromium. Set $CHROMIUM to a Chromium binary, or run: npx playwright install chromium'), { exitCode: CANNOT_TEST });
 }
 
 // ---- Harness ----
@@ -1669,6 +1670,9 @@ async function main() {
       equal((await browser.evalIn(session, 'getSelection().toString()')).trim(), 'microphone', 'a double click selects a word of what the tool says');
       await until('Talk again', async () => (await inTool('#blog-annot-talk', 'text')) === 'Talk');
       equal(await browser.evalIn(inRecorder, 'steps'), [], 'the microphone has not been opened');
+      // Source: the rule that an update never interrupts a recording. The reload waits while this says yes.
+      const isInUse = () => inWorker(`return (await chrome.scripting.executeScript({ target: { tabId: ${tab} }, func: () => globalThis.browserTabHelperComments.isInUse() }))[0].result`);
+      equal(await isInUse(), false, 'in use before Talk');
 
       await press('#blog-annot-talk');
       await until('sound on the bar', async () => (await inTool('.bat-level i', 'width')) > 1);
@@ -1676,14 +1680,17 @@ async function main() {
       const { x, y } = await browser.evalIn(session, "(() => { const box = document.getElementById('text').getBoundingClientRect(); return { x: box.x + 20, y: box.y + 8 }; })()");
       for (const dx of [0, 5]) await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + dx, y }, session);
       await sleep(1300);
+      equal(await isInUse(), true, 'in use while recording');
       await press('.bat-stop');
       ok(/Recorded, not sent/.test(await until('it is kept', async () => { const said = await inTool('.bat-said', 'text'); return /not sent/.test(said) && said; })));
       equal(chats, [], 'nothing before Send');
+      equal(await isInUse(), true, 'in use with a recording not sent');
       equal(await browser.evalIn(session, "navigator.permissions.query({ name: 'microphone' }).then(({ state }) => state)"), 'prompt', 'the site has been given no microphone');
 
       await press('.bat-send');
       await until('the recording', () => chats.some(({ url }) => url === '/point-review'));
       await until('the box goes', async () => !(await inTool('#blog-annot-talkbox', 'text')));
+      equal(await isInUse(), false, 'in use after Send');
       const [{ body }, ...more] = chats.filter(({ url }) => url === '/point-review');
       equal(more, [], 'sent once');
       equal([body.page_url, body.mime.startsWith('audio/webm'), body.audio.startsWith('GkXf'), body.duration_ms > 1000], [`${base}/csp-comment`, true, true, true]);
@@ -2138,9 +2145,9 @@ async function main() {
     const listUrl = `chrome-extension://${copyId}/src/page/list.html`;
     const listIsOpen = () => [...second.targets.values()].some((info) => info.type === 'page' && info.url === listUrl);
 
-    // The full cycle cannot run here: in --headless=new with --load-extension, chrome.runtime.reload() unloads any
-    // extension, even a minimal one, and never brings it back. So these two cover its parts: what a reload leaves
-    // behind is picked up, and an edit fires the reload when switched on. When it does not fire is test/reload.test.js.
+    // Without developer mode an unpacked extension does not come back from its own reload. The last check here switches it
+    // on; these two cover the parts of a reload: what it leaves behind is picked up, and an edit fires it when switched on.
+    // When it does not fire is test/reload.test.js.
     await check('R9 the list page comes back from what a reload leaves behind', async () => {
       await inW('await chrome.storage.local.set({reopenList: {windowId: 999999, index: 0, active: true}})');
       await sleep(1000);
@@ -2196,6 +2203,29 @@ async function main() {
       await sleep(300);
       equal(second.errors.filter((text) => /context invalidated|sendMessage|runtime/i.test(text)), [], 'exceptions');
     });
+
+    // Source: the ask that a change to the native host restarts it.
+    await check('R9 an edit to the native host alone starts a new host', async () => {
+      await second.close();
+      await until('the old host ends', () => !existsSync(secondSock), 5000);
+      second = await launchSecond();
+      await attachWorker();
+      await second.send('Target.createTarget', { url: 'chrome://extensions/' });
+      const settings = await second.page('chrome://extensions');
+      await until('the settings page', () => second.evalIn(settings, "typeof chrome.developerPrivate?.updateProfileConfiguration === 'function'"));
+      await second.evalIn(settings, 'chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })');
+      const hostPath = join(copy, 'tools/host.js');
+      const hosts = () => execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).split('\n').filter((line) => line.includes(hostPath)).map((line) => line.trim().split(' ')[0]);
+      await until('the socket', () => existsSync(secondSock), 15_000);
+      // The worker's first look at the files must be over, or it would take the edited one for how things were.
+      const stored = () => inW("return (await chrome.storage.local.get('fileHash')).fileHash");
+      await until('the files are noted', async () => { const hash = await stored(); await sleep(1000); return hash && hash === await stored(); });
+      const old = hosts();
+      ok(old.length > 0, 'a host runs');
+      writeFileSync(hostPath, `${readFileSync(hostPath, 'utf8')}\n// edited\n`);
+      await until('a new host in place of the old one', () => { const now = hosts(); return now.length > 0 && !now.some((pid) => old.includes(pid)); }, 45_000);
+      await until('it answers', async () => JSON.parse((await askSocket(secondSock)).line).title !== undefined, 15_000);
+    });
   } finally {
     await second.close();
     server2.close();
@@ -2211,6 +2241,6 @@ async function main() {
 if (isEntryPoint(import.meta.url)) {
   main().catch((error) => {
     console.error(error);
-    process.exit(1);
+    process.exit(error.exitCode ?? 1);
   });
 }

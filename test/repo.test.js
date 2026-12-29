@@ -6,8 +6,11 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { COMMAND_ACTIONS } from '../src/lib/card.js';
 import { WATCHED_FILES } from '../src/lib/watched-files.js';
+import { moduleGraph } from './support/module-graph.js';
 import { pageComments, pageControls, readPlace, readSelection } from '../src/lib/page-scripts.js';
 
+// Node's own modules are no files of ours.
+const readOurs = (path) => readFileSync(path, 'utf8').replace(/^import .* from 'node:.*';$/gm, '');
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const manifest = JSON.parse(readFileSync(join(ROOT, 'manifest.json'), 'utf8'));
 const package_ = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
@@ -63,13 +66,15 @@ test('pure logic stays pure: nothing in src/lib or src/data touches chrome.*', (
   }
 });
 
-test('the self-reload watches every extension file, the manifest included', () => {
+test('the self-reload watches every extension file, the manifest included, and all the native host runs', () => {
   const onDisk = [
     'manifest.json',
     'background.js',
     ...walk(join(ROOT, 'src')).map((file) => relative(ROOT, file)).filter((file) => !file.endsWith('.png')),
-  ].sort();
-  assert.deepEqual([...WATCHED_FILES].sort(), onDisk);
+  ];
+  // Source: the ask that a change to the native host restarts it.
+  const host = [...moduleGraph(join(ROOT, 'tools/host.js'), readOurs)].map((file) => relative(ROOT, file));
+  assert.deepEqual([...WATCHED_FILES].sort(), [...new Set([...onDisk, ...host])].sort());
 });
 
 test('functions injected into pages name nothing from their module', () => {
@@ -104,7 +109,7 @@ test('the public docs link only to what a reader can open', () => {
   assert.ok(existsSync(join(ROOT, 'docs/requirements.md')));
 });
 
-test('the requirements cover R1 to R11', () => {
+test('the requirements cover R1 to R12', () => {
   const text = readFileSync(join(ROOT, 'docs/requirements.md'), 'utf8');
-  for (let n = 1; n <= 11; n++) assert.match(text, new RegExp(`^## R${n}\\b`, 'm'));
+  for (let n = 1; n <= 12; n++) assert.match(text, new RegExp(`^## R${n}\\b`, 'm'));
 });
