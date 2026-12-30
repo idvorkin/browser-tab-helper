@@ -175,11 +175,12 @@ comments (`window.blogAnnotate`). It answers `{"ok":true,...}` or `{"error":str}
 | `chat` | | `messages`: `[{"author","time","text"}]` |
 
 - `url` is the page the request is for; the fragment does not matter. With another page in front, nothing happens.
-- Without `quote`, `add` puts the note on the selected text, else on the paragraph under the pointer.
+- Without `quote`, `add` puts the note on the selected text, else on the paragraph under the pointer. Text that is on the
+  page more than once is refused: choose more of it.
 - **`send` is only for when the user asks to send.** It sends every comment listed, those left on other pages included.
   Nothing else sends. It can take 30 s. An answer that starts `outcome unknown` means it may have been sent: look at the
   page, and do not just send again.
-- `edit`, `remove`, `show` and `chat` need a page with `window.blogAnnotate.comments`, version 1. On an older page they
+- `add`, `edit`, `remove`, `show` and `chat` need a page with `window.blogAnnotate.comments`, version 1. On an older page they
   answer with an error, as `send` does where the page might ask a question or use another service.
 - `{"type":"comment","note":str,"url":str,"quote":str}` is a short name for `add`, and answers `{"ok":true,"quote":str}`.
 - All of it is off until you list the origins it may work on, in

@@ -100,7 +100,7 @@ try {
   await pick(); await press('blog-annot-btn'); await v.type('there'); await press('blog-annot-send-one'); await sleep(200);
   is('a site that changes in place: the comment goes from the new page', await ev(`(m=>[new URL(m.page_url).pathname+new URL(m.page_url).search,m.title])(calls.filter(c=>c.ask==='send').at(-1))`), ['/other', 'Other']);
   is('what is kept after sending', await ev(`Object.keys(held).map(k=>k.split('|')[2].replace(/https?:.*(?=\\/)/,'')).sort()`), ['blogAnnotateBuffer','blogAnnotateSentFrom:/other','blogAnnotateSentFrom:/story']);
-  is('and the two not sent: one saved, one that failed', await ev(`Object.entries(held).filter(([k])=>k.endsWith('Buffer')).flatMap(([,v])=>JSON.parse(v)).map(c=>[c.comment,c.permalink])`), [['jot this','/story'],['jot this','/story']]);
+  is('and the one that failed', await ev(`Object.entries(held).filter(([k])=>k.endsWith('Buffer')).flatMap(([,v])=>JSON.parse(v)).map(c=>[c.comment,c.permalink])`), [['jot this','/story']]);
   await ev('window.full=true');
   await pick(); await press('blog-annot-btn'); await v.type('dictated'); await sleep(150);
   is('a word that storage refuses is said at once, on the screen', await ev(`(()=>{const n=${R}.querySelector('[role=alert]');if(!n)return null;const b=n.getBoundingClientRect();return n.textContent.includes('not saved')&&b.width>50&&b.bottom<=innerHeight&&b.top>0})()`), true);

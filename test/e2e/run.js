@@ -289,14 +289,14 @@ function startPages() {
       body = `<!doctype html><meta charset=utf-8><title>Ada (@ada) / X</title><style>body{margin:0;font:16px sans-serif}ul{list-style:none;margin:0;padding:0 0 900px}
         header{position:sticky;top:0;height:53px;background:#fff}</style><header>Posts</header><ul>${rest}</ul>`;
     }
-    // The shape of a page with its own comments: the ids, the bubble, and a composer that sends on Save when ticked.
+    // The shape of a page with its own comments: the ids, the bubble, and a composer whose one button sends.
     if (pathname.startsWith('/comments')) {
       body = `<!doctype html><meta charset=utf-8><title>Comments</title><style>body{margin:0}p{margin:0;height:40px}</style>
         <p id=one>The first <b>bold</b> words</p><p id=two>Twice said</p><p>Twice said</p><p id=typed></p>
         <button id=blog-annot-btn style="display:none">Comment</button><div id=blog-annot-pill><span id=blog-annot-count>Review (0)</span><span id=blog-annot-larry-dot></span><button id=blog-annot-send>Send to Larry</button></div>
         <div id=blog-annot-modal style="display:none"><div id=blog-annot-card></div></div>
         <script>
-          window.saved = []; window.sent = 0;
+          window.sent = 0;
           const $ = (id) => document.getElementById(id);
           const kept = () => JSON.parse(localStorage.getItem('blogAnnotateBuffer') ?? '[]');
           const keep = (list) => localStorage.setItem('blogAnnotateBuffer', JSON.stringify(list));
@@ -320,7 +320,7 @@ function startPages() {
             window.blogAnnotate.comments = {
               version: 1,
               list: () => kept().map((c) => ({ id: c.ts, quote: c.quote, note: c.comment, intent: c.intent })),
-              add: ({ quote, note }) => { keep([...kept(), { ts: 'n' + next++, quote, comment: note, intent: 'note' }]); window.viaApi = (window.viaApi ?? 0) + 1; return {}; },
+              add: ({ quote, note }) => { keep([...kept(), { ts: 'n' + next++, quote, comment: note, intent: 'note' }]); return {}; },
               edit: (id, { note }) => change(id, (c) => [{ ...c, comment: note }]),
               remove: (id) => change(id, () => []),
               show: (id) => { window.shown = id; },
@@ -335,17 +335,11 @@ function startPages() {
           }, 10));
           $('blog-annot-btn').onclick = () => {
             $('blog-annot-btn').style.display = 'none';
-            $('blog-annot-card').innerHTML = '<blockquote></blockquote><textarea id=blog-annot-text></textarea><input type=checkbox id=blog-annot-tochat checked><button id=blog-annot-cancel></button><button id=blog-annot-save></button>';
+            $('blog-annot-card').innerHTML = '<blockquote></blockquote><textarea id=blog-annot-text></textarea><button id=blog-annot-cancel></button><button id=blog-annot-send-one>Send</button>';
             $('blog-annot-card').firstChild.textContent = quote;
             $('blog-annot-modal').style.display = 'flex';
             $('blog-annot-cancel').onclick = close;
-            $('blog-annot-save').onclick = () => {
-              if ($('blog-annot-tochat').checked) window.sent += 1;
-              window.saved.push({ quote, note: $('blog-annot-text').value });
-              keep([...kept(), { ts: 'c' + window.saved.length, quote, comment: $('blog-annot-text').value, intent: 'note' }]);
-              $('blog-annot-count').textContent = 'Review (' + window.saved.length + ')';
-              close(); getSelection().removeAllRanges();
-            };
+            $('blog-annot-send-one').onclick = () => { window.sent += 1; close(); };
           };
         </script>`;
     }
@@ -1250,12 +1244,14 @@ async function main() {
     await inWorker(`await chrome.tabs.remove(${tab})`);
   });
 
+  // Source: R7. A passage there twice is refused, since the page's box has only Send and adding never sends.
   await check('R7 comment: saved on the quote, the selection or the paragraph pointed at, and never sent', async () => {
-    const tab = await open('/comments');
-    const session = await browser.page(`${base}/comments`);
+    const tab = await open('/comments-new');
+    const session = await browser.page(`${base}/comments-new`);
+    sentComments.length = 0;
     await browser.send('Page.bringToFront', {}, session);
     await until('load', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
-    const comment = async (request) => JSON.parse((await askSocket(sock, `${JSON.stringify({ type: 'comment', url: `${base}/comments#x`, ...request })}\n`)).line);
+    const comment = async (request) => JSON.parse((await askSocket(sock, `${JSON.stringify({ type: 'comment', url: `${base}/comments-new#x`, ...request })}\n`)).line);
     const note = '<img src=x onerror="window.ran=1"> needs an example';
 
     ok(/not allowed/.test((await comment({ note })).error), 'nowhere until an origin is listed');
@@ -1263,16 +1259,20 @@ async function main() {
     equal(await comment({ note, quote: 'first  bold\nwords' }), { ok: true, quote: 'first bold words' }, 'quoted');
     await browser.evalIn(session, "getSelection().selectAllChildren(document.querySelector('#one b'))");
     equal(await comment({ note: 'selected' }), { ok: true, quote: 'bold' }, 'selected');
+    await browser.evalIn(session, 'getSelection().removeAllRanges()');
     let nudge = 0;
-    await until('the pointer on the second paragraph', async () => {
+    await until('the pointer on the first paragraph', async () => {
       nudge = 1 - nudge;
-      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 30 + nudge, y: 60 }, session);
-      return browser.evalIn(session, "document.getElementById('two').matches(':hover')");
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 30 + nudge, y: 20 }, session);
+      return browser.evalIn(session, "document.getElementById('one').matches(':hover')");
     });
-    equal(await comment({ note: 'pointed' }), { ok: true, quote: 'Twice said' }, 'pointed at');
-    equal(await browser.evalIn(session, 'window.saved.map((c) => c.note)'), [note, 'selected', 'pointed']);
+    equal(await comment({ note: 'pointed' }), { ok: true, quote: 'The first bold words' }, 'pointed at');
+    const notes = () => browser.evalIn(session, "JSON.parse(localStorage.getItem('blogAnnotateBuffer')).map((c) => c.comment)");
+    equal(await notes(), [note, 'selected', 'pointed']);
 
     ok(/2 times/.test((await comment({ note, quote: 'Twice said' })).error), 'an unclear quote is refused');
+    await browser.evalIn(session, "getSelection().selectAllChildren(document.getElementById('two'))");
+    ok(/2 times/.test((await comment({ note })).error), 'and so is a selection that is there twice');
     ok(/not on the page/.test((await comment({ note, quote: 'nowhere' })).error), 'a missing quote is refused');
     ok(/another page/.test((await comment({ note, url: `${base}/front` })).error), 'another page is refused');
     await browser.evalIn(session, "(() => { getSelection().selectAllChildren(document.getElementById('one')); document.dispatchEvent(new MouseEvent('mouseup')); })()");
@@ -1280,7 +1280,8 @@ async function main() {
     await browser.evalIn(session, "(() => { document.getElementById('blog-annot-btn').click(); document.getElementById('blog-annot-text').value = 'half typed'; })()");
     ok(/already open/.test((await comment({ note, quote: 'first' })).error), 'a comment being typed is left alone');
     equal(await browser.evalIn(session, "document.getElementById('blog-annot-text').value"), 'half typed');
-    equal(await browser.evalIn(session, '[window.saved.length, window.sent, window.ran ?? null]'), [3, 0, null], 'saved, sent, script run');
+    equal([(await notes()).length, sentComments.length, ...await browser.evalIn(session, '[window.sent, window.ran ?? null]')], [3, 0, 0, null], 'saved, sent, sent from the box, script run');
+    await inWorker(`await chrome.tabs.remove(${tab})`); // The next check looks for its own tab by the same address.
   });
 
   await check('R7 comment: a page without comments says so', async () => {
@@ -1307,14 +1308,12 @@ async function main() {
     equal(await act('list'), { ok: true, comments: [] });
     ok(/no comments to send/.test((await act('send')).error), 'nothing to send');
     equal(await act('add', { note, quote: 'first bold words' }), { ok: true, id: 'n1', quote: 'first bold words' });
-    await evalIn("getSelection().selectAllChildren(document.getElementById('two'))");
-    const twice = await act('add', { note: 'the first of two' });
-    equal([twice.ok, twice.quote, await evalIn('window.viaApi')], [true, 'Twice said', 1], 'a passage there twice goes through the composer');
+    equal(await act('add', { note: 'to remove', quote: 'first' }), { ok: true, id: 'n2', quote: 'first' });
     equal((await act('edit', { id: 'n1', note: 'better' })), { ok: true, id: 'n1' });
     equal(await act('show', { id: 'n1' }), { ok: true, id: 'n1' });
     equal(await evalIn('window.shown'), 'n1');
-    equal(await act('remove', { id: twice.id }), { ok: true, id: twice.id });
-    ok(/no comment with that id/.test((await act('remove', { id: twice.id })).error), 'gone');
+    equal(await act('remove', { id: 'n2' }), { ok: true, id: 'n2' });
+    ok(/no comment with that id/.test((await act('remove', { id: 'n2' })).error), 'gone');
     equal(await act('list'), { ok: true, comments: [{ id: 'n1', intent: 'note', note: 'better', quote: 'first bold words' }] });
     equal(await act('chat'), { ok: true, messages: [{ author: 'larry', text: 'Got <b>it</b>', time: 1 }] });
     equal(sentComments.length, 0, 'nothing sent before send');
@@ -1323,17 +1322,19 @@ async function main() {
     equal(await evalIn('window.ran ?? null'), null);
   });
 
-  await check('R7 comments: an older page: list, add and send by its buttons, the rest refused', async () => {
+  // What an older page keeps in its site's storage, one comment a note.
+  const seed = (...notes) => `localStorage.setItem('blogAnnotateBuffer', ${JSON.stringify(JSON.stringify(notes.map((comment) => ({ ts: comment, quote: 'first', comment }))))})`;
+  await check('R7 comments: an older page: list, and send by its button, the rest refused', async () => {
     const { ask: act, evalIn } = await commentsPage('/comments?older');
     sentComments.length = 0;
-    equal((await act('add', { note: 'one', quote: 'first' })).ok, true);
+    await evalIn(seed('one'));
     const [comment, ...more] = (await act('list')).comments;
     equal([comment.quote, comment.note, more.length], ['first', 'one', 0]);
-    for (const action of ['edit', 'remove', 'show', 'chat']) ok(/too old/.test((await act(action, { id: comment.id, note: 'x' })).error), action);
+    for (const action of ['add', 'edit', 'remove', 'show', 'chat']) ok(/too old/.test((await act(action, { id: comment.id, note: 'x' })).error), action);
     equal([sentComments.length, await evalIn('window.sent')], [0, 0], 'nothing sent before send');
     equal(await act('send'), { ok: true, count: 1 });
     equal(sentComments.length, 1, 'sent once');
-    await act('add', { note: 'two', quote: 'first' });
+    await evalIn(seed('two'));
     await evalIn("document.getElementById('blog-annot-pill').insertAdjacentHTML('beforeend', '<button id=blog-annot-connect></button>')");
     ok(/too old/.test((await act('send')).error), 'not where the page might ask or use another service');
     equal(sentComments.length, 1);
@@ -1342,14 +1343,14 @@ async function main() {
   await check('R7 comments: an older page that would send an earlier comment is not switched on', async () => {
     const { ask: act, evalIn } = await commentsPage('/comments?waiting');
     await evalIn("localStorage.setItem('blogAnnotateBuffer', JSON.stringify([{ ts: 'c0', quote: 'q', comment: 'earlier', toChat: true }]))");
-    ok(/waiting to be sent/.test((await act('add', { note: 'x', quote: 'first' })).error), 'refused');
+    ok(/waiting to be sent/.test((await act('send')).error), 'refused');
     equal(await evalIn('window.blogAnnotate.enabled()'), false);
   });
 
   await check('R7 comments: a failed send says why and keeps them; a silent one is unknown and sent once', async () => {
     for (const [path, error] of [['/comments?broken', /^the page could not send the comments \(status 503\)$/], ['/comments-new?broken', /^the page could not send the comments \(status 503\)$/], ['/comments-new?silent', /^outcome unknown/]]) {
-      const { ask: act } = await commentsPage(path);
-      await act('add', { note: 'x', quote: 'first bold' });
+      const { ask: act, evalIn } = await commentsPage(path);
+      await evalIn(seed('x'));
       sentComments.length = 0;
       const answer = await act('send');
       ok(error.test(answer.error), `${path}: ${JSON.stringify(answer)}`);
@@ -1484,12 +1485,12 @@ async function main() {
       const { x, y } = await browser.evalIn(session, `(() => { const { x, y } = document.querySelector(${JSON.stringify(css)}).getBoundingClientRect(); return { x: x + 5, y: y + 5 }; })()`);
       for (const type of ['mousePressed', 'mouseReleased']) await browser.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, session);
     };
-    /** Highlights all the words of an element and comments on them, ending with this button. */
-    const comment = async (css, words, button = '#blog-annot-send-one') => {
+    /** Highlights all the words of an element and comments on them, ending with Send. */
+    const comment = async (css, words) => {
       await browser.evalIn(session, `{ const words = document.querySelector(${JSON.stringify(css)}); words.scrollIntoView({ block: 'center' }); getSelection().selectAllChildren(words); document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); }`);
       await clickTool('#blog-annot-btn');
       await until('the note box', () => inTool(['#blog-annot-text', { words }]));
-      await clickTool(button);
+      await clickTool('#blog-annot-send-one');
     };
     await until('the tool', () => inTool(['#blog-annot-chat-toggle']));
     return { tab, session, inTool, clickTool, click, comment };
@@ -1552,22 +1553,25 @@ async function main() {
     }
   });
 
-  // Source: Igor's request that the address of a reader's article is kept with a saved comment, so that one sent after a
+  // Source: Igor's request that the address of a reader's article is kept with a comment not sent, so that one sent after a
   // reload has it and is still held against the block list.
-  await check('R11 a comment saved in The Old Reader has its article\'s address after a reload too, and so has the block list', async () => {
+  await check('R11 a comment that could not go from The Old Reader has its article\'s address after a reload too, and so has the block list', async () => {
     const chat = await startChat();
     const reader = `http://theoldreader.com:${new URL(base).port}`;
     try {
       const { tab, session, comment, inTool } = await openWithTool(`${reader}/feeds/52a1b2c5`);
-      await comment('#post5f02 .content-body p', 'for later', '#blog-annot-save');
-      await until('it is saved', () => inWorker("return JSON.stringify(await chrome.storage.local.get(null)).includes('for later')"));
+      writeFileSync(commentBlock, JSON.stringify(['bread.example']));
+      await comment('#post5f02 .content-body p', 'for later');
+      await until('it is kept', () => inWorker("return JSON.stringify(await chrome.storage.local.get(null)).includes('for later')"));
       equal(await inTool(['#blog-annot-text']), false, 'the box is closed');
+      await until('it says it did not go', async () => /Not sent/.test(await inTool(['#blog-annot-send'])));
+      // While a word is on its way to storage the browser asks before the page goes, and that question has no one to answer it here.
+      await until('all of it is stored', () => browser.evalIn(session, "dispatchEvent(new Event('beforeunload', { cancelable: true }))"));
 
       // The article's own page in the reader, where nothing says where the article came from.
       await browser.send('Page.navigate', { url: `${reader}/posts/5f02` }, session);
       await until('its page', () => browser.evalIn(session, "location.pathname === '/posts/5f02' && !document.querySelector('.post')"));
       const { clickTool } = await putToolOn(tab, session);
-      writeFileSync(commentBlock, JSON.stringify(['bread.example']));
       await clickTool('#blog-annot-send');
       await until('it says why not', async () => /block list/.test(JSON.stringify(await inTool(['#blog-annot-modal']))));
       equal(chat.messages(), [], 'nothing about an article from a blocked site');
