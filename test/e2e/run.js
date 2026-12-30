@@ -1419,6 +1419,8 @@ async function main() {
       const looksWritable = () => browser.evalIn(session, 'document.activeElement.isContentEditable');
       const boxShown = async () => Boolean(await inTool(['blog-annot-text', 'at']));
       equal(await looksWritable(), true, 'such an extension sees a text field');
+      // The tool takes a loss of focus for the mouse's until the timer of the click above has run. This one runs after it.
+      await browser.evalIn(session, 'new Promise((done) => setTimeout(done))');
       await browser.evalIn(session, 'document.activeElement.blur()');
       await until('the box closes at that Escape', async () => !(await boxShown()));
       equal(await looksWritable(), false, 'and has its keys back');
