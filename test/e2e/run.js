@@ -1352,6 +1352,8 @@ async function main() {
   });
 
   await check('R7 comments: a failed send says why and keeps them; a silent one is unknown and sent once', async () => {
+    // Shorter than in real use, whose 30 s test/comments-limit.test.js covers, but long enough for a refusal to arrive first.
+    await inWorker('await chrome.storage.local.set({settings: {commentSendTimeoutMs: 3000}})');
     for (const [path, error] of [['/comments?broken', /^the page could not send the comments \(status 503\)$/], ['/comments-new?broken', /^the page could not send the comments \(status 503\)$/], ['/comments-new?silent', /^outcome unknown/]]) {
       const { ask: act, evalIn } = await commentsPage(path);
       await evalIn(seed('x'));
@@ -1360,6 +1362,7 @@ async function main() {
       ok(error.test(answer.error), `${path}: ${JSON.stringify(answer)}`);
       equal([sentComments.length, (await act('list')).comments.length], [1, 1], path);
     }
+    await inWorker("await chrome.storage.local.remove('settings')");
   });
 
   await check('R11 the right-click entry puts the comment tool into a strict page, sends once through the host, and takes it away', async () => {
@@ -2216,26 +2219,36 @@ async function main() {
 
     const manifestPath = join(copy, 'manifest.json');
 
-    // Switched off, an edit does not reload: test/reload.test.js covers that decision, so no 35 s wait here.
+    // Switched off, an edit does not reload: test/reload.test.js covers that decision.
     let cardSession = null;
+    // The browser's own tick may be up to 30 s away.
+    const tick = () => inW("chrome.alarms.onAlarm.dispatch({ name: 'tick' })");
+    const stored = () => inW("return (await chrome.storage.local.get('fileHash')).fileHash");
 
-    await check('R9 switched on, a manifest edit fires the reload within about 30 s', async () => {
+    // Source: "The extension reloads itself within about 30 s of any change to its files", in docs/requirements.md.
+    await check('R9 the browser holds the tick at every 30 seconds', async () => {
+      equal(await inW("return (await chrome.alarms.get('tick'))?.periodInMinutes"), 0.5, 'minutes');
+    });
+
+    await check('R9 switched on, a manifest edit fires the reload at the next tick', async () => {
       // Attached before the reload: this card is the one the next check finds orphaned.
       const listSession = await second.page(listUrl);
       cardSession = await second.page(`${base2}/edited?utm_id=1`);
       await second.evalIn(listSession, "chrome.storage.local.set({settings: {autoReload: true}})");
-      const started = Date.now();
+      // The banner's edit above is one the worker has not taken in, and would fire the reload by itself.
+      await inW("await chrome.storage.local.remove('fileHash')");
+      await tick();
+      await until('the files are noted', stored);
+      ok(listIsOpen(), 'no reload before the edit');
       writeFileSync(manifestPath, readFileSync(manifestPath, 'utf8').replace('"version": "0.1.0"', '"version": "0.1.1"'));
-      await until('the reload closes the list page', () => !listIsOpen(), 40_000).catch(async (error) => {
+      await tick();
+      await until('the reload closes the list page', () => !listIsOpen(), 15_000).catch(async (error) => {
         const state = await second.evalIn(listSession, `Promise.all([chrome.storage.local.get(), chrome.alarms.getAll()]).then(([s, a]) => JSON.stringify({
           settings: s.settings, hash: s.fileHash?.slice(0, 8), reopen: s.reopenList, alarmInMs: a[0] && a[0].scheduledTime - Date.now(), manifest: chrome.runtime.getManifest().version,
         }))`).catch((inner) => `unreadable: ${inner.message}`);
         const workers = [...second.targets.values()].filter((info) => info.type === 'service_worker').map((info) => info.url.split('/')[2]);
         throw new Error(`${error.message}; state ${state}; workers ${workers}; ${copyId}`);
       });
-      const seconds = (Date.now() - started) / 1000;
-      console.log(`      reload fired after ${seconds.toFixed(1)} s`);
-      ok(seconds < 35, `took ${seconds} s`);
     });
 
     await check('R2 a card left over from before a reload dismisses cleanly', async () => {
@@ -2262,12 +2275,12 @@ async function main() {
       const hosts = () => spawnSync('pgrep', ['-f', hostPath], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
       await until('the socket', () => existsSync(secondSock), 15_000);
       // The worker's first look at the files must be over, or it would take the edited one for how things were.
-      const stored = () => inW("return (await chrome.storage.local.get('fileHash')).fileHash");
       await until('the files are noted', async () => { const hash = await stored(); await sleep(1000); return hash && hash === await stored(); });
       const old = hosts();
       ok(old.length > 0, 'a host runs');
       writeFileSync(hostPath, `${readFileSync(hostPath, 'utf8')}\n// edited\n`);
-      await until('a new host in place of the old one', () => { const now = hosts(); return now.length > 0 && !now.some((pid) => old.includes(pid)); }, 45_000);
+      await tick();
+      await until('a new host in place of the old one', () => { const now = hosts(); return now.length > 0 && !now.some((pid) => old.includes(pid)); }, 15_000);
       await until('it answers', async () => JSON.parse((await askSocket(secondSock)).line).title !== undefined, 15_000);
     });
   } finally {
