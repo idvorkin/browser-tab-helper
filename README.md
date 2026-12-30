@@ -52,7 +52,7 @@ node tools/update.js again     # test a version that failed, or was left, once m
 ```
 
 Each look compares the checkout with this repo's main. A new version is first tested in a scratch copy (`npm run
-test-release`, about 4 minutes), and the checkout moves only when it passes. When a version fails twice, or this Mac cannot
+test-release`, about 2 minutes), and the checkout moves only when it passes. When a version fails twice, or this Mac cannot
 test, the checkout stays and a notification says so. A checkout with changes or commits of its own is left alone.
 
 The tests need a Chromium: Playwright's (`npx playwright install chromium`), or the one `$CHROMIUM` names when you run `on`.
@@ -296,7 +296,7 @@ window. `activate` first if that matters. `type` and `key` are not affected.
 
 ```bash
 npm test             # every unit test, no dependencies and no browser
-npm run test:e2e     # the extension in a throwaway headless Chromium; about 3 minutes
+npm run test:e2e     # the extension in a throwaway headless Chromium; about 75 seconds
 npm run test-release # what a version must pass before a Mac takes it by itself: both of the above
 npm run test:webkit  # optional: the comment tool in the Mac's own WebKit, with no window; needs bun 1.4 and nothing else
 ```

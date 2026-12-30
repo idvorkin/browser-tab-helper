@@ -1,3 +1,5 @@
+import { DEFAULT_SETTINGS } from './settings.js';
+
 // R7: what a tool may do with a page's own comments: the fields each action needs, and how long the page gets.
 // Sending may wait for another machine, so it gets longer.
 export const COMMENT_ACTIONS = {
@@ -6,7 +8,7 @@ export const COMMENT_ACTIONS = {
   edit: { needs: ['id', 'note'], ms: 1500 },
   remove: { needs: ['id'], ms: 1500 },
   show: { needs: ['id'], ms: 1500 },
-  send: { needs: [], ms: 30_000 },
+  send: { needs: [], ms: DEFAULT_SETTINGS.commentSendTimeoutMs },
   chat: { needs: [], ms: 10_000 },
 };
 

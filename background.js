@@ -241,13 +241,14 @@ async function frontPlace() {
 
 // The host has already checked that `url` is on an origin the user allows; here it must also be the page in front.
 async function commentsOnFront({ action = 'add', id, note, quote, url }) {
+  const limitMs = action === 'send' ? (await getSettings()).commentSendTimeoutMs : COMMENT_ACTIONS[action].ms;
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (!tab || (tab.url ?? '').split('#')[0] !== url.split('#')[0]) return { error: 'another page is in front' };
   const running = chrome.scripting.executeScript({
     target: { tabId: tab.id }, world: 'MAIN', func: pageComments, args: [JSON.parse(JSON.stringify({ action, id, note, quote, url }))],
   }).then(([frame]) => frame?.result ?? { error: noAnswer(action) }, () => ({ error: noAnswer(action) }));
   // Never tried again here: the page may have done it.
-  return Promise.race([running, new Promise((done) => setTimeout(() => done({ error: noAnswer(action) }), COMMENT_ACTIONS[action].ms))]);
+  return Promise.race([running, new Promise((done) => setTimeout(() => done({ error: noAnswer(action) }), limitMs))]);
 }
 
 function connectHost() {
