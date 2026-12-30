@@ -442,6 +442,9 @@ async function main() {
     await inWorker(`for (const t of await chrome.tabs.query({})) if (!${JSON.stringify(keep)}.includes(t.id)) await chrome.tabs.remove(t.id).catch(()=>{});`);
   };
 
+  /** An earlier check's tool goes on asking the chat, whose address is read at each request, so it would ask the next check's server. */
+  const alone = () => closeAllBut(stay);
+
   /** The comment tool open in this tab. Its root is closed to the page, so this looks from the extension's own script world. */
   const toolIn = (tab) => {
     const inTool = (css, get) => inWorker(`return (await chrome.scripting.executeScript({ target: { tabId: ${tab} }, args: [${JSON.stringify(css)}, ${JSON.stringify(get)}], func: (css, get) => {
@@ -452,7 +455,8 @@ async function main() {
       if (get === 'press') node.click();
       return get === 'press' ? true : get === 'width' ? node.getBoundingClientRect().width : node.textContent;
     } }))[0].result`);
-    return { inTool, press: (css) => until(css, () => inTool(css, 'press')) };
+    const press = (css) => until(css, () => inTool(css, 'press'));
+    return { inTool, press, pressInMenu: async (css) => { await press('#blog-annot-more'); await press(css); } };
   };
 
   /** Double-clicks `word` in the tool, with the mouse. */
@@ -1368,6 +1372,7 @@ async function main() {
         res.end(JSON.stringify({ ok: true, messages: [], receipts: {} }));
       });
     });
+    await alone();
     await new Promise((done) => chat.listen(0, '127.0.0.1', done));
     try {
       writeFileSync(chatConfig, JSON.stringify({ url: `http://127.0.0.1:${chat.address().port}`, token: 'stand-in' }), { mode: 0o600 });
@@ -1423,7 +1428,7 @@ async function main() {
       equal(await inTool(['blog-annot-text', 'value']), 'needs an example', 'with its words');
       equal(await browser.evalIn(session, "[document.documentElement.outerHTML.includes('needs an example'), localStorage.length, typeof window.blogAnnotate, typeof window.annotateTransport]"),
         [false, siteKeeps, 'undefined', 'undefined'], 'what the page can look up');
-      equal(chats, [], 'nothing before Send');
+      equal(chats.filter(({ url }) => url !== '/larry/status'), [], 'nothing before Send');
       await click('blog-annot-send-one');
       await until('the comment', () => chats.some(({ method }) => method === 'POST'));
       await sleep(300);
@@ -1443,14 +1448,16 @@ async function main() {
   /** A stand-in for the chat's server, set up for the host, with a block list. */
   const startChat = async () => {
     const got = [];
+    let status = { state: 'idle', queued: 0, why: 'idle' };
     const server = http.createServer((req, res) => {
       let posted = '';
       req.on('data', (chunk) => { posted += chunk; });
       req.on('end', () => {
         got.push({ url: req.url, body: posted && JSON.parse(posted) });
-        res.end(JSON.stringify({ ok: true, messages: [], receipts: {} }));
+        res.end(JSON.stringify({ ok: true, ...(req.url === '/larry/status' ? status : { messages: [], receipts: {} }) }));
       });
     });
+    await alone();
     await new Promise((done) => server.listen(0, '127.0.0.1', done));
     writeFileSync(chatConfig, JSON.stringify({ url: `http://127.0.0.1:${server.address().port}`, token: 'stand-in' }), { mode: 0o600 });
     writeFileSync(commentBlock, JSON.stringify(['work.example']));
@@ -1458,6 +1465,7 @@ async function main() {
     const lastRead = () => got.findLast(({ url }) => url.startsWith('/page-chat?'));
     return {
       got, messages,
+      larry: (how) => { status = how; },
       nextMessage: async (act) => {
         const before = messages().length;
         await act();
@@ -1481,6 +1489,7 @@ async function main() {
       return node.textContent || true;
     } }))[0].result`);
     const clickTool = (css) => until(css, () => inTool([css, 'click']));
+    const clickInMenu = async (css) => { await clickTool('#blog-annot-more'); await clickTool(css); };
     const click = async (css) => {
       const { x, y } = await browser.evalIn(session, `(() => { const { x, y } = document.querySelector(${JSON.stringify(css)}).getBoundingClientRect(); return { x: x + 5, y: y + 5 }; })()`);
       for (const type of ['mousePressed', 'mouseReleased']) await browser.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, session);
@@ -1492,8 +1501,8 @@ async function main() {
       await until('the note box', () => inTool(['#blog-annot-text', { words }]));
       await clickTool('#blog-annot-send-one');
     };
-    await until('the tool', () => inTool(['#blog-annot-chat-toggle']));
-    return { tab, session, inTool, clickTool, click, comment };
+    await until('the tool', () => inTool(['#blog-annot-more']));
+    return { tab, session, inTool, clickTool, clickInMenu, click, comment };
   };
   const openWithTool = async (url, first = '') => {
     const tab = await inWorker(`return (await chrome.tabs.create({ url: '${url}' })).id`);
@@ -1503,20 +1512,41 @@ async function main() {
     return putToolOn(tab, session);
   };
 
+  // Source: Larry's request that the bar shrinks to icons, and that its dot shows how Larry really is.
+  await check('R11 the bar is one icon whose dot says how Larry is, asked without a word about the page', async () => {
+    const chat = await startChat();
+    try {
+      const { inTool, clickTool } = await openWithTool(`${base}/csp-comment?dot=tok3n`);
+      const says = (words) => until(words, async () => (await inTool(['#blog-annot-larry-says'])) === words);
+      equal([await inTool(['#blog-annot-chat-toggle']), await inTool(['#blog-annot-talk'])], [false, false], 'Chat and Talk are in the menu');
+      await clickTool('#blog-annot-more');
+      await says('Larry: idle, ready');
+      chat.larry({ state: 'busy', queued: 2, why: 'working' });
+      await clickTool('#blog-annot-check');
+      await says('Larry: busy, 2 queued');
+      chat.larry({ state: 'down', queued: null, why: 'no agent pane' });
+      await clickTool('#blog-annot-check');
+      await says('Larry: down (no agent pane)');
+      equal([...new Set(chat.got.map(({ url, body }) => `${url} ${body}`))], ['/larry/status '], 'and nothing else left');
+    } finally {
+      chat.stop();
+    }
+  });
+
   // Source: Igor's request that a comment made in The Old Reader says which article it is about.
   await check('R11 in The Old Reader a comment and the chat belong to the article being read, however it was reached', async () => {
     const chat = await startChat();
     const reader = `http://theoldreader.com:${new URL(base).port}`;
     const chatIsOn = (id, how) => chat.isOn(`${reader}/posts/${id}`, how);
     try {
-      const { session, clickTool, click, comment: write } = await openWithTool(`${reader}/feeds/52a1b2c3`);
+      const { session, clickInMenu, click, comment: write } = await openWithTool(`${reader}/feeds/52a1b2c3`);
       const comment = (css, words) => chat.nextMessage(() => write(css, words));
       const second = await comment('#post5f02 .content-body p', 'is it?');
       equal([second.page_url, second.title], [`${reader}/posts/5f02`, 'Why bread & butter work · The Bread Letter']);
       ok(second.text.startsWith('"A cool rise gives flavour." — is it?\n'), second.text);
       ok(second.text.endsWith('\nArticle: https://bread.example/butter'), second.text);
 
-      await clickTool('#blog-annot-chat-toggle');
+      await clickInMenu('#blog-annot-chat-toggle');
       await chatIsOn('5f02', 'where the comment was made');
       const third = await comment('#post5f03 .content-body p', 'and this');
       equal([third.page_url, third.title], [`${reader}/posts/5f03`, 'Salt · Kitchen notes'], 'the article has its feed\'s name on it');
@@ -1543,7 +1573,7 @@ async function main() {
 
       // One is open, and the title above it is the one a quarter of the way down.
       const list = await openWithTool(`${reader}/feeds/52a1b2c4?list`, "document.querySelector('#post5f02 [data-list-toggle]').click(); document.querySelector('.slide').scrollTop = 0");
-      await list.clickTool('#blog-annot-chat-toggle');
+      await list.clickInMenu('#blog-annot-chat-toggle');
       await chatIsOn('5f02', 'open in the list');
       await list.click('#post5f01 [data-list-toggle]');
       await chatIsOn('5f01', 'opened in the list');
@@ -1564,19 +1594,20 @@ async function main() {
       await comment('#post5f02 .content-body p', 'for later');
       await until('it is kept', () => inWorker("return JSON.stringify(await chrome.storage.local.get(null)).includes('for later')"));
       equal(await inTool(['#blog-annot-text']), false, 'the box is closed');
-      await until('it says it did not go', async () => /Not sent/.test(await inTool(['#blog-annot-send'])));
+      await until('it says it did not go', async () => /Not sent/.test(await inTool(['#blog-annot-report'])));
       // While a word is on its way to storage the browser asks before the page goes, and that question has no one to answer it here.
       await until('all of it is stored', () => browser.evalIn(session, "dispatchEvent(new Event('beforeunload', { cancelable: true }))"));
 
       // The article's own page in the reader, where nothing says where the article came from.
       await browser.send('Page.navigate', { url: `${reader}/posts/5f02` }, session);
       await until('its page', () => browser.evalIn(session, "location.pathname === '/posts/5f02' && !document.querySelector('.post')"));
-      const { clickTool } = await putToolOn(tab, session);
-      await clickTool('#blog-annot-send');
+      const { clickTool, clickInMenu } = await putToolOn(tab, session);
+      await clickInMenu('#blog-annot-open');
+      await clickTool('[data-retry]');
       await until('it says why not', async () => /block list/.test(JSON.stringify(await inTool(['#blog-annot-modal']))));
       equal(chat.messages(), [], 'nothing about an article from a blocked site');
       writeFileSync(commentBlock, JSON.stringify(['work.example']));
-      const { page_url, text } = await chat.nextMessage(() => clickTool('#blog-annot-send'));
+      const { page_url, text } = await chat.nextMessage(() => clickTool('[data-retry]'));
       equal(page_url, `${reader}/posts/5f02`);
       ok(text.endsWith('\nArticle: https://bread.example/butter'), text);
       await until('nothing of it stays', () => inWorker("return !JSON.stringify(await chrome.storage.local.get(null)).includes('bread.example')"));
@@ -1601,7 +1632,7 @@ async function main() {
       await comment('#p103 [lang]', 'here');
       await comment('#p104 [lang]', 'there');
 
-      await list.clickTool('#blog-annot-chat-toggle');
+      await list.clickInMenu('#blog-annot-chat-toggle');
       await chat.isOn(`${x}/ada/status/104`, 'where the last comment was made');
       await browser.evalIn(list.session, 'getSelection().removeAllRanges(); scrollTo(0, 0)');
       await chat.isOn(`${x}/ada`, 'at the top, with the first post low in the window');
@@ -1634,6 +1665,7 @@ async function main() {
         res.end(JSON.stringify({ ok: true, messages: [], receipts: {} }));
       });
     });
+    await alone();
     await new Promise((done) => chat.listen(0, '127.0.0.1', done));
     try {
       writeFileSync(chatConfig, JSON.stringify({ url: `http://127.0.0.1:${chat.address().port}`, token: 'stand-in' }), { mode: 0o600 });
@@ -1642,7 +1674,7 @@ async function main() {
       const session = await browser.page(`${base}/csp-comment?talk=tok3n`);
       await until('the page', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
       await inWorker(`chrome.contextMenus.onClicked.dispatch({ menuItemId: 'comment-page' }, await chrome.tabs.get(${tab}))`);
-      const { inTool, press } = toolIn(tab);
+      const { inTool, press, pressInMenu } = toolIn(tab);
       // Source: "Can we always be running that hidden website?", with the microphone opened by the press and not before.
       const recorderPage = () => [...browser.targets.values()].find(({ url }) => url.endsWith('/src/page/recorder.html'));
       const first = await until('the recorder is open before any press', recorderPage);
@@ -1665,7 +1697,7 @@ async function main() {
       })()`);
       const micTabs = () => inWorker("return (await chrome.tabs.query({ url: chrome.runtime.getURL('src/page/mic.html') })).map(({ id }) => id)");
 
-      await press('#blog-annot-talk');
+      await pressInMenu('#blog-annot-talk');
       const [asking] = await until('the tab that asks for the microphone', async () => { const ids = await micTabs(); return ids.length && ids; });
       await browser.send('Browser.grantPermissions', { origin: await inWorker("return chrome.runtime.getURL('').slice(0, -1)"), permissions: ['audioCapture'] });
       await inWorker(`await chrome.tabs.remove(${asking})`);
@@ -1674,6 +1706,7 @@ async function main() {
       // Source: the request that the tool's text selects and copies like any other.
       await doubleClick(tab, session, '[role=alert]', 'microphone');
       equal((await browser.evalIn(session, 'getSelection().toString()')).trim(), 'microphone', 'a double click selects a word of what the tool says');
+      await press('#blog-annot-more');
       await until('Talk again', async () => (await inTool('#blog-annot-talk', 'text')) === 'Talk');
       equal(await browser.evalIn(inRecorder, 'steps'), [], 'the microphone has not been opened');
       // Source: the rule that an update never interrupts a recording. The reload waits while this says yes.
@@ -1689,7 +1722,7 @@ async function main() {
       equal(await isInUse(), true, 'in use while recording');
       await press('.bat-stop');
       ok(/Recorded, not sent/.test(await until('it is kept', async () => { const said = await inTool('.bat-said', 'text'); return /not sent/.test(said) && said; })));
-      equal(chats, [], 'nothing before Send');
+      equal(chats.filter(({ url }) => url !== '/larry/status'), [], 'nothing before Send');
       equal(await isInUse(), true, 'in use with a recording not sent');
       equal(await browser.evalIn(session, "navigator.permissions.query({ name: 'microphone' }).then(({ state }) => state)"), 'prompt', 'the site has been given no microphone');
 
@@ -1736,6 +1769,7 @@ async function main() {
         res.end(JSON.stringify({ ok: true, messages: [message] }));
       });
     });
+    await alone();
     await new Promise((done) => chat.listen(0, '127.0.0.1', done));
     try {
       writeFileSync(chatConfig, JSON.stringify({ url: `http://127.0.0.1:${chat.address().port}`, token: 'stand-in' }), { mode: 0o600 });
@@ -1745,14 +1779,14 @@ async function main() {
       await until('the page', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
       await browser.send('Page.bringToFront', {}, session);
       await inWorker(`chrome.contextMenus.onClicked.dispatch({ menuItemId: 'comment-page' }, await chrome.tabs.get(${tab}))`);
-      const { inTool, press } = toolIn(tab);
+      const { inTool, press, pressInMenu } = toolIn(tab);
       const say = async (text) => {
         await browser.send('Input.insertText', { text }, session);
         await press('#blog-annot-chat-send');
         await until(text, () => posts.some((post) => post.text === text));
       };
 
-      await press('#blog-annot-chat-toggle');
+      await pressInMenu('#blog-annot-chat-toggle');
       await say('Is it on every page?');
       const messages = await until('the messages', async () => { const said = await inTool('.bac-msg', 'texts'); return said.length === 6 && said; });
       ok(messages[1].includes('Every script and style'), messages[1]);
@@ -1783,10 +1817,11 @@ async function main() {
   await check('R11 a page with a password field gets no tool, and one that gets the field later sends nothing and keeps the words', async () => {
     const chats = [];
     const chat = http.createServer((req, res) => {
-      chats.push(`${req.method} ${req.url}`);
+      if (req.url !== '/larry/status') chats.push(`${req.method} ${req.url}`);
       req.resume();
       res.end(JSON.stringify({ ok: true, messages: [], receipts: {} }));
     });
+    await alone();
     await new Promise((done) => chat.listen(0, '127.0.0.1', done));
     try {
       writeFileSync(chatConfig, JSON.stringify({ url: `http://127.0.0.1:${chat.address().port}`, token: 'stand-in' }), { mode: 0o600 });
@@ -1796,9 +1831,9 @@ async function main() {
         const session = await browser.page(`${base}${path}`);
         await until('the page', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
         await browser.send('Page.bringToFront', {}, session);
-        const inTool = (what) => inWorker(`return (await chrome.scripting.executeScript({ target: { tabId: ${tab} }, args: [${JSON.stringify(what)}], func: ([id, get]) => {
-          if (id === 'notice') return window.annotateRoot?.querySelector('[role=alert]')?.textContent ?? null;
-          const node = window.annotateRoot?.querySelector('#' + id);
+        const inTool = (what) => inWorker(`return (await chrome.scripting.executeScript({ target: { tabId: ${tab} }, args: [${JSON.stringify(what)}], func: ([css, get]) => {
+          if (get === 'text') return window.annotateRoot?.querySelector(css)?.textContent ?? null;
+          const node = window.annotateRoot?.querySelector(css);
           const box = node?.getBoundingClientRect();
           return get === 'at' ? (box?.width ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null) : node?.value ?? null;
         } }))[0].result`);
@@ -1808,8 +1843,8 @@ async function main() {
           title: () => inWorker(`return chrome.action.getTitle({ tabId: ${tab} })`),
           there: () => browser.evalIn(session, "Boolean(document.getElementById('browser-tab-helper-comments'))"),
           touched: () => inWorker(`return (await chrome.scripting.executeScript({ target: { tabId: ${tab} }, func: () => 'browserTabHelperComments' in globalThis }))[0].result`),
-          click: async (id) => {
-            const { x, y } = await until(id, () => inTool([id, 'at']));
+          click: async (css) => {
+            const { x, y } = await until(css, () => inTool([css, 'at']));
             for (const type of ['mousePressed', 'mouseReleased']) await browser.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, session);
           },
         };
@@ -1824,17 +1859,17 @@ async function main() {
       const page = await visit('/pw-none');
       const write = async () => {
         await browser.evalIn(page.session, "getSelection().selectAllChildren(document.getElementById('text'))");
-        await page.click('blog-annot-btn');
-        await until('the note box', async () => (await page.inTool(['blog-annot-text', 'value'])) !== null);
+        await page.click('#blog-annot-btn');
+        await until('the note box', async () => (await page.inTool(['#blog-annot-text', 'value'])) !== null);
       };
       await page.choose();
       await until('the tool', page.there);
       await write();
       await browser.send('Input.insertText', { text: 'my careful words' }, page.session);
       await browser.evalIn(page.session, "document.body.insertAdjacentHTML('beforeend', '<form id=login hidden><input type=password></form>')");
-      await page.click('blog-annot-send-one');
+      await page.click('#blog-annot-send-one');
       await until('the tool goes', async () => !(await page.there()));
-      ok(/password field.*kept/.test(await page.inTool(['notice'])), 'the notice says why');
+      ok(/password field.*kept/.test(await page.inTool(['[role=alert]', 'text'])), 'the notice says why');
       ok(/password field/.test(await page.title()), 'and the icon');
       await page.choose();
       await sleep(500);
@@ -1844,7 +1879,7 @@ async function main() {
       await until('the tool again', page.there);
       const kept = await inWorker("return JSON.stringify(await chrome.storage.local.get(null)).includes('my careful words')");
       equal(kept, true, 'the words are kept');
-      await page.click('blog-annot-send');
+      for (const css of ['#blog-annot-more', '#blog-annot-open', '[data-retry]']) await page.click(css);
       await until('the comment, once asked again', () => chats.some((line) => line.startsWith('POST')));
       await page.choose();
       await until('the tool goes at a press', async () => !(await page.there()));

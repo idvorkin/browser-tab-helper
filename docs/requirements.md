@@ -221,14 +221,17 @@ own thread. The answers show beside the page.
 - With the tool on, selecting text shows a **Comment** bubble. It opens a box with the quote, one text field and **Send**,
   which sends that one comment at once. On a touch screen it also has a × to close it.
   - ⌘ or Ctrl with Enter sends too, and so does pressing Enter twice. Line breaks that dictation puts in never send.
-  - A comment that could not go stays, and **Send to Larry** in the corner sends every such one on this page.
-- **Chat** in the corner opens the page's conversation: answers, and a box to write without a quote. There Enter is
+  - A comment that could not go stays. The icon shows how many there are, and **Comments** in its menu has **Retry** for them.
+- The tool is one icon in the corner. A press on it opens a menu: how the agent is, **Chat** and **Talk**. The dot on the icon
+  is green while the agent is idle, amber while busy, and red with a ! when it is down or the last request failed. It is asked as the
+  tool opens and once a minute after that, and a press on its line in the menu asks again.
+- **Chat** opens the page's conversation: answers, and a box to write without a quote. There Enter is
   Send. Line breaks never send, unlike on the blog: dictation often pastes its text, and pasted text must not send
   itself.
   - Each question is a card with its short answer, and follow-ups stay inside it. **Ask about this** on a card makes the
     next message a follow-up. The server decides which message belongs to which card. When it sends no cards, or too many
     for one message from the host, the panel shows the messages one after another.
-- **Talk** in the corner records what you say while you point at things in the page. **Stop** keeps the recording and sends
+- **Talk** records what you say while you point at things in the page. **Stop** keeps the recording and sends
   nothing, and a recording stops by itself after 5 minutes. **Send** sends it, and the words are written down on the
   server, each beside what you pointed at. They do not show while you speak, unlike on the blog.
   - The microphone is the extension's. The first press opens a tab that asks for it, once. No site is ever asked or
@@ -254,8 +257,11 @@ own thread. The answers show beside the page.
 
 **Privacy**
 
-- Nothing goes out before you press Send: no address, no check that anyone is there, and no reading of the page's
-  thread. Reading starts once something was sent from that page.
+- Nothing about the page or your words goes out before you press Send: no address, and no reading of the page's thread.
+  Reading starts once something was sent from that page.
+- One request does go before that: how the agent is, for the dot, once a minute while the tool is open. It names no page and
+  holds no credential unless the server wants one for reading, and pages asking at once share it. So the server can tell that the
+  tool is open somewhere, not where.
 - That holds for the browser's own help too. Edge sends what is typed in any text box to Microsoft while you type, for its
   text prediction, and a browser may do the same for spelling. The tool's boxes say no to both, so they have no
   predictions and no red lines under words.
@@ -339,7 +345,8 @@ own thread. The answers show beside the page.
 - **A hidden one counts too.** A login form that is closed now can open without anything else changing, and a page can hide
   one in more ways than a check can know. The price: a site that keeps a closed login form in every page gets no tool.
 - It is checked at the press, before the tool is put in the page, and again just before each send and each reading of the
-  answers, since a login form can come later. Between those, a tool that is open stays.
+  answers, since a login form can come later. Between those, a tool that is open stays. Asking how the agent is does not
+  check, since it holds nothing of the page.
 - At a press, a line in the corner says so, as on a blocked site, and says when the field is one you cannot see.
 - On a page still arriving, it is checked once more when the page is in. If a field came, the tool closes.
 - With the tool open, that send or reading does not go out, and the tool closes. A notice in the corner says why for some
@@ -410,7 +417,8 @@ own thread. The answers show beside the page.
 - In a headless browser (Chromium when there is one, else WebKit with a stand-in for the browser's own calls), on a page
   with a strict content policy and its own single-key shortcuts:
   - a press shows the tool and a second one leaves nothing behind, three times in a row,
-  - no request leaves before Send, and then exactly one,
+  - no request but the one for the dot leaves before Send, and then exactly one,
+  - the dot follows the agent from idle to busy to down, and what asks for it holds nothing of the page,
   - in Edge itself, which Chromium cannot stand in for: no typed word is in anything Edge sends, its own services included,
   - a click in the note box puts the cursor there, text inserted as dictation does lands in it, Escape closes it, and
     the page hears none of those keys,

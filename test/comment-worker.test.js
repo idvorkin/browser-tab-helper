@@ -189,6 +189,25 @@ test('a send goes on as the page the browser says it is, cut down', async () => 
   assert.deepEqual({ ...toServer()[2], askId: 0 }, { ask: 'page-chat-read', page: 'https://a.test/story', after: 'm1', askId: 0 });
 });
 
+// Source: the goal that the bar's dot shows Larry's real state, and the rule that nothing of a page leaves before Send.
+test('how Larry is, is asked without a word of the page, once for all who ask at once, and never where the tool is not', async () => {
+  await start({ host: ({ ask }) => (ask === 'page-chat-sites' ? SITES : { ok: true, state: 'busy', queued: 2 }) });
+  const how = { ask: 'status', page: 'tok3n', extra: 'tok3n' };
+  assert.match((await send(how)).error, /not open/, 'no press yet');
+  await press();
+  world.scripts = [];
+  assert.deepEqual(await Promise.all([send(how), send(how)]), Array(2).fill({ ok: true, state: 'busy', queued: 2 }));
+  assert.deepEqual(toServer().map(({ askId, ...asked }) => asked), [{ ask: 'larry-status' }]);
+  assert.deepEqual(kinds(), [], 'the page is not searched for a password field each minute');
+  world.host = () => ({ ok: true, sites: ['a.test'] });
+  assert.match((await send(how)).error, /block list/);
+
+  await start({ page: { results: { showComments: { ok: false, error: 'It did not start.' } } } });
+  await press();
+  assert.match((await send(how)).error, /not open/, 'a tool that did not start');
+  assert.deepEqual(toServer(), []);
+});
+
 // Source: the request that in a feed reader a comment carries the article, its original link too.
 test('a comment on an article in a reader carries the article\'s own address, cut down, when the chat has room for it', async () => {
   await start();

@@ -517,13 +517,20 @@ async function toggleComments(tab, onSelection, { step, frames: noteFrames }) {
     return refused('already-open', 'The comment tool is already open here. Choose this again to take it away.');
   }
   if (!ready?.ok) return saidNo(ready, 'no-start');
-  await step('tool', () => run({ files: ['src/vendor/annotate.js'] }));
-  const shown = await step('show', async () => {
-    const out = await run({ func: showComments });
-    // In here, so that a tool that came after the limit works too.
-    if (out?.ok) await rememberOpen(documentId, doc);
-    return out;
-  });
+  // Before the tool runs, since it asks how the agent is as it starts, and is answered only when it counts as open.
+  await rememberOpen(documentId, doc);
+  let shown;
+  try {
+    await step('tool', () => run({ files: ['src/vendor/annotate.js'] }));
+    shown = await step('show', async () => {
+      const out = await run({ func: showComments });
+      // In here, so that a tool that came after the limit works too.
+      if (out?.ok) await rememberOpen(documentId, doc);
+      return out;
+    });
+  } finally {
+    if (!shown?.ok) await forgetOpen((id) => id === documentId);
+  }
   if (!shown?.ok) return saidNo(shown, 'no-start');
   if (!loaded) lookAgainOnceLoaded(tab.id, documentId);
   return onSelection ? startOnSelection(documentId) : { result: 'shown' };
@@ -699,6 +706,13 @@ async function openRecorder(documentId) {
   return { ok: false, error: 'Allow the microphone in the tab that just opened, then press Talk again.' };
 }
 
+let askingStatus = null;
+/** How the agent is, the same for every page, so all open tools share one request. */
+function askStatus() {
+  askingStatus ??= askHost('larry-status').then(({ sent, slow, ...answer }) => answer).finally(() => { askingStatus = null; });
+  return askingStatus;
+}
+
 // A page can make the tool look for answers again and again, so the same question is asked once at a time.
 const reading = new Map();
 
@@ -711,6 +725,9 @@ async function pageComment(message, sender) {
     const sites = await askHost('page-chat-sites');
     const problem = siteProblem(url, sites) ?? (article ? siteProblem(article, sites) : null);
     if (problem) return { ok: false, error: problem };
+    // Before the look for a password field: this holds nothing of the page, and that look, each minute, could close a tool
+    // that nobody is using.
+    if (ask === 'larry-status') return askStatus();
     // Last, so that as little time as can be passes before it goes.
     const password = await lookForPassword(sender.tab.id, sender.documentId);
     if (hasField(password)) setTimeout(() => closeBecause(sender.tab.id, sender.documentId, password)); // Once the tool has its answer.

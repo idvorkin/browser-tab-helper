@@ -209,12 +209,13 @@ AppleScript for the title and URL, and say to run `node tools/host.js install`.
 
 Right-click the page, or the toolbar icon, and choose **Comment on this page**. Or highlight words, right-click them and
 choose **Comment on “…”** to start with those. Highlight words, write, press **Send**, and the comment
-goes to your agent's chat, on that page's own thread. The answers show under **Chat** in the corner, one card per question. Choose it again to
+goes to your agent's chat, on that page's own thread. The tool is one icon in the corner. Its dot says how the agent is: green is idle, amber busy,
+red down or not reached. Press it for **Chat**, with the answers, one card per question, and **Talk**. Choose the entry again to
 take the tool away; what you typed is kept. **Talk** records what you say while you point at things in the page, and **Send**
 sends it. The first time, a tab asks for the microphone: it is for the extension, never for a site. It has no default key: set one at `edge://extensions/shortcuts`.
 
 It needs the native host (above), on a Mac where the `larry` command is set up. The host reads the chat's address and
-credential from that command's settings when it sends, and gives them to nobody.
+credential from that command's settings at each request, and gives them to nobody.
 
 It starts only when you choose it, so it needs no block list. To keep it off some sites whatever you press, name them in
 `~/Library/Application Support/browser-tab-helper/comment-block.json`, which is not in this repo. Each name covers its
@@ -226,7 +227,8 @@ subdomains:
 
 A list with a mistake in it turns comments off everywhere until you correct or delete it, and the list page says so.
 
-Nothing leaves before you press Send; the tool's boxes also turn off Edge's text prediction and spelling check, which
+Nothing about the page or your words leaves before you press Send. While the tool is open it asks the chat's server once a minute
+how the agent is, for the dot, and that names no page. The tool's boxes also turn off Edge's text prediction and spelling check, which
 would send your words to Microsoft as you type. Then it is the quote, the note, where in the page the quote is, the page's title and its address, without the `#`
 part and without its query, except the names listed in `src/data/page-query.js` (a video's `v`). In a feed reader a comment
 belongs to the article you are reading, and carries its feed and original address, and on X to the post you are on;

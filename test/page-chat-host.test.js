@@ -189,6 +189,20 @@ test('a follow-up names the question it is about, and a name that is none never 
   assert.equal(host.got.length, 1);
 });
 
+// Source: the goal that the bar's dot shows Larry's real state. The answers are shaped as the server's GET /larry/status.
+test('how Larry is comes from the server\'s own address for it, with no page, no credential and nothing else', async (t) => {
+  const said = [
+    { ok: true, state: 'idle', queued: 0, since: '2026-12-29T10:00:00-08:00', updated: '2026-12-29T10:58:03-08:00', why: 'idle' },
+    { ok: true, state: 'down', queued: null, since: null, updated: null, why: 'no watcher state' },
+    { ok: true, messages: [], receipts: {} },
+  ];
+  const host = await start(t, { answer: () => ({ value: said.shift() }) });
+  assert.deepEqual(await host.ask('larry-status', { page: NOTE.page_url }), { ok: true, state: 'idle', why: 'idle', queued: 0 });
+  assert.deepEqual(await host.ask('larry-status'), { ok: true, state: 'down', why: 'no watcher state' });
+  assert.equal((await host.ask('larry-status')).ok, false, 'a server that does not say');
+  assert.deepEqual(host.got[0], { method: 'GET', url: '/larry/status', auth: undefined, body: '' });
+});
+
 test('a server that is down is an answer, and the host goes on', async (t) => {
   const host = await start(t, { answer: () => ({ status: 502, value: 'private words' }) });
   assert.deepEqual(await host.ask('page-chat-read', { page: 'https://a.test/' }), { ok: false, error: 'the chat server said no (HTTP 502)' });
@@ -203,7 +217,7 @@ test('a send that may have gone says so to the extension', async (t) => {
 
 test('a program on the socket can neither send nor read this way', async (t) => {
   const host = await start(t);
-  for (const type of ['page-chat-send', 'page-chat-read', 'page-chat-sites', 'page-talk-send']) {
+  for (const type of ['page-chat-send', 'page-chat-read', 'page-chat-sites', 'page-talk-send', 'larry-status']) {
     const answer = await new Promise((done) => {
       const client = net.createConnection(host.env.BROWSER_TAB_HELPER_SOCK, () => client.write(`${JSON.stringify({ type, ask: type, askId: 1, ...NOTE })}\n`));
       let text = '';
