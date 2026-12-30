@@ -1,4 +1,4 @@
-// Packed by tools/update-annotate.js from the blog's assets/js/annotate.js at 8a7efefb5fc2443d45961d7400980fefda0cac33. Do not edit.
+// Packed by tools/update-annotate.js from the blog's assets/js/annotate.js at 3f6f4de350cf56d7cb1833f48ca9bfaf12350199. Do not edit.
 (function () {
   "use strict";
   var FLAG_KEY = "blogAnnotate";
@@ -1393,6 +1393,7 @@
     var ICONS = {
       more: '<g fill="currentColor"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></g>',
       chat: '<path d="M4 5h16v12h-9l-5 4v-4H4z"/>',
+      larry: '<path d="M4 4h16v13h-9l-5 4v-4H4zM8.5 9.5v2M12 7.5v6M15.5 9.5v2"/>',
       mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>',
       send: '<path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/>',
       again: '<path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.5M20 3v5.5h-5.5"/>',
@@ -1426,7 +1427,12 @@
     var PHONE = "@media (max-width:899px),(max-height:480px)";
     var ICON_ONLY = [
       [PHONE + "{", "#blog-annot-pill .ba-ico"],
+      ["", "#blog-annot-pill.ba-one .ba-ico"],
       ["", "#blog-annot-talkbox .ba-ico"],
+    ];
+    var MENU = [
+      [PHONE + "{", "#blog-annot-pill"],
+      ["", "#blog-annot-pill.ba-one"],
     ];
     var css = [
       ":is(#blog-annot-pill,#blog-annot-talkbox,#blog-annot-modal,#blog-annot-chat,#blog-annot-pop){",
@@ -1456,10 +1462,8 @@
       "#blog-annot-pill button:active,#blog-annot-talkbox button:active{filter:brightness(.8)}",
       ":is(#blog-annot-pill,#blog-annot-talkbox) button:focus-visible{",
       "outline:3px solid #74c0fc;outline-offset:2px}",
-      "#blog-annot-pill :is(#blog-annot-talk,.ba-main:enabled){",
+      "#blog-annot-pill .ba-main:enabled{",
       "background:var(--annot-accent,#0b5ed7);color:var(--annot-accent-fg,#fff)}",
-      "#blog-annot-pill #blog-annot-talk[data-state='rec']{background:#e03131}",
-      "#blog-annot-pill #blog-annot-talk[data-state='retry']{background:#f59f00;color:#212529}",
       "#blog-annot-pill small,#blog-annot-pill #blog-annot-more{display:none}",
       ".ba-svg{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;",
       "stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}",
@@ -1467,7 +1471,6 @@
       "#blog-annot-badge{position:absolute;top:-4px;right:-4px;min-width:18px;box-sizing:border-box;",
       "padding:0 4px;border-radius:9px;font-size:12px;line-height:18px;text-align:center;",
       "background:#fff;color:#212529}",
-      "#blog-annot-badge[data-bad]{background:#c92a2a;color:#fff}",
       "#blog-annot-report{display:none}",
       ".ba-ico{position:relative;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}",
       ICON_ONLY.map(function (at) {
@@ -1479,36 +1482,59 @@
           at[1] +
           ":not([data-say]){padding:0!important;width:44px;flex:none}" +
           at[1] +
-          ":not([data-say]):is(.ba-named,:focus-visible)::after{content:attr(aria-label);" +
+          ":not([data-say],[aria-expanded='true']):is(.ba-named,:focus-visible)::after{content:attr(aria-label);" +
           "position:absolute;bottom:calc(100% + 8px);right:0;padding:6px 10px;border-radius:8px;" +
-          "background:#212529;color:#fff;font:600 13px/18px system-ui,sans-serif;white-space:nowrap;" +
+          "width:max-content;max-width:calc(100vw - 48px);box-sizing:border-box;text-align:left;" +
+          "background:#212529;color:#fff;font:600 13px/18px system-ui,sans-serif;" +
           "box-shadow:0 0 0 1px rgba(255,255,255,.3),0 2px 8px rgba(0,0,0,.35);pointer-events:none}" +
           (at[0] ? "}" : "")
         );
       }).join(""),
-      PHONE + "{",
-      "#blog-annot-pill #blog-annot-more{display:flex}",
-      "#blog-annot-pill .ba-ico:not(#blog-annot-talk){background:none}",
-      "#blog-annot-count{display:none}",
-      "#blog-annot-pill #blog-annot-send:disabled{display:none}",
-      "#blog-annot-pill.ba-menu #blog-annot-rest,#blog-annot-report:not(:empty){",
-      "position:absolute;right:0;bottom:calc(100% + 8px);width:max-content;",
-      "max-width:calc(100vw - 32px);box-sizing:border-box;background:#212529;color:#fff;",
-      "border-radius:16px;box-shadow:0 2px 10px rgba(0,0,0,.35)}",
-      "#blog-annot-report:not(:empty){display:block;padding:12px 16px;overflow-wrap:anywhere}",
-      "#blog-annot-pill:has(#blog-annot-more[aria-expanded='true']) #blog-annot-report,",
-      "#blog-annot-pill:not(.ba-menu):has(#blog-annot-send:enabled) #blog-annot-report{display:none}",
-      "#blog-annot-pill.ba-menu #blog-annot-rest{display:none;min-width:240px;padding:8px;",
-      "flex-direction:column;max-height:calc(100vh - 160px);overflow:auto}",
-      "#blog-annot-pill:has(#blog-annot-more[aria-expanded='true']) #blog-annot-rest{display:flex}",
-      "#blog-annot-pill.ba-menu #blog-annot-rest>:not(#blog-annot-count,#blog-annot-send:disabled){",
-      "display:flex;align-items:center;justify-content:flex-start;gap:12px;flex:none;",
-      "min-height:44px;padding:4px 12px;border-radius:8px;background:none;text-align:left}",
-      "#blog-annot-pill.ba-menu #blog-annot-rest #blog-annot-prs{order:0}",
-      "#blog-annot-pill.ba-menu #blog-annot-rest .ba-svg{display:block}",
-      "#blog-annot-pill small{display:block;font-size:13px;line-height:18px;font-weight:400;color:#ced4da}",
-      "#blog-annot-pill small:empty{display:none}",
-      "}",
+      MENU.map(function (at) {
+        var bar = at[1];
+        var open = bar + ":has(#blog-annot-more[aria-expanded='true'])";
+        var menu = bar + ".ba-menu #blog-annot-rest";
+        return (
+          at[0] +
+          bar + " #blog-annot-more{display:flex}" +
+          bar + " .ba-ico{background:none}" +
+          bar + " #blog-annot-count{display:none}" +
+          bar + " #blog-annot-send:disabled{display:none}" +
+          menu + "," + bar + " #blog-annot-report:not(:empty){" +
+          "position:absolute;right:0;bottom:calc(100% + 8px);width:max-content;" +
+          "max-width:calc(100vw - 32px);box-sizing:border-box;background:#212529;color:#fff;" +
+          "border-radius:16px;box-shadow:0 2px 10px rgba(0,0,0,.35)}" +
+          bar + " #blog-annot-report:not(:empty){display:block;padding:12px 16px;overflow-wrap:anywhere}" +
+          open + " #blog-annot-report," +
+          bar + ":not(.ba-menu):has(#blog-annot-send:enabled) #blog-annot-report{display:none}" +
+          menu + "{display:none;min-width:240px;padding:8px;" +
+          "flex-direction:column;max-height:calc(100vh - 160px);overflow:auto}" +
+          open + " #blog-annot-rest{display:flex}" +
+          menu + ">:not(#blog-annot-count,#blog-annot-send:disabled){" +
+          "display:flex;align-items:center;justify-content:flex-start;gap:12px;flex:none;" +
+          "min-height:44px;padding:4px 12px;border-radius:8px;background:none;text-align:left}" +
+          menu + " #blog-annot-prs{order:0}" +
+          menu + " .ba-svg{display:block}" +
+          bar + " small{display:block;font-size:13px;line-height:18px;font-weight:400;color:#ced4da}" +
+          bar + " small:empty{display:none}" +
+          (at[0] ? "}" : "")
+        );
+      }).join(""),
+      "#blog-annot-pill.ba-one{padding:0;background:none;z-index:100000}",
+      "#blog-annot-pill.ba-one #blog-annot-more.ba-ico{width:48px;height:48px;border-radius:24px;",
+      "background:var(--annot-accent,#0b5ed7)}",
+      "#blog-annot-pill.ba-one #blog-annot-check:disabled{opacity:1}",
+      "#blog-annot-pill.ba-one #blog-annot-report:not(:empty){right:calc(100% + 8px);bottom:0;",
+      "display:flex;align-items:center;min-height:48px;padding:4px 16px;max-width:calc(100vw - 100px)}",
+      ".ba-health{flex:none;box-sizing:border-box;width:12px;height:12px;margin:0 6px;border-radius:50%;",
+      "background:#868e96}",
+      ".ba-health[data-state='idle']{background:#2f9e44}",
+      ".ba-health[data-state='busy']{background:#f59f00}",
+      ".ba-health[data-state='down']{background:#c92a2a;width:20px;height:20px;margin:0 2px;",
+      "font:700 14px/20px system-ui,sans-serif;color:#fff;text-align:center}",
+      ".ba-health[data-state='down']::before{content:'!'}",
+      "#blog-annot-larry-dot{position:absolute;right:-1px;bottom:-1px;margin:0!important;",
+      "box-shadow:0 0 0 2px #fff}",
       "@media (prefers-color-scheme:dark){#blog-annot-pill,#blog-annot-pill.ba-menu #blog-annot-rest,",
       "#blog-annot-report{outline:1px solid #495057}}",
       "#blog-annot-talkbox{position:fixed;right:14px;bottom:14px;z-index:99999;",
@@ -1550,11 +1576,6 @@
       "color:color-mix(in srgb,#e03131 65%,var(--annot-fg,#e9ecef))}}",
       ".blog-annot-pointing{outline:2px solid rgba(224,49,49,.55)!important;",
       "outline-offset:3px;border-radius:2px}",
-      "#blog-annot-larry-dot{flex:none;width:10px;height:10px;border-radius:50%;",
-      "background:#868e96;display:inline-block}",
-      "#blog-annot-larry-dot[data-state='idle']{background:#2f9e44}",
-      "#blog-annot-larry-dot[data-state='busy']{background:#f59f00}",
-      "#blog-annot-larry-dot[data-state='down']{background:#e03131}",
       "#blog-annot-modal{position:fixed;inset:0;z-index:100000;display:none;",
       "align-items:center;justify-content:center;background:rgba(0,0,0,.45);",
       "padding:16px}",
@@ -1739,16 +1760,11 @@
       '<button type="button" id="blog-annot-open">' +
       icon("list") +
       '<span>Read comments<small id="blog-annot-more-count"></small></span></button>' +
-      (OWN_WAY
+      (THREAD
         ? ""
         : '<button type="button" id="blog-annot-check" title="See if this page can reach Larry">' +
           icon("check") +
-          "<span>Check connection" +
-          (LARRY
-            ? '<small id="blog-annot-larry-says">Larry: checking…</small></span>' +
-              '<span id="blog-annot-larry-dot" data-state="unknown" title="Larry: checking…"></span>'
-            : "</span>") +
-          "</button>") +
+          "<span>Check connection</span></button>") +
       (SAME_HOST
         ? ""
         : '<button type="button" id="blog-annot-connect"' +
@@ -1778,6 +1794,8 @@
             "Talk"
           ));
     put(pill);
+    var sendBtn = byId("blog-annot-send");
+    var reportEl = byId("blog-annot-report");
     var moreBtn = byId("blog-annot-more");
     function setMore(open) {
       if (moreBtn) moreBtn.setAttribute("aria-expanded", open ? "true" : "false");
@@ -1792,6 +1810,7 @@
       badge.hidden = true;
       moreBtn.appendChild(badge);
       pill.addEventListener("click", function (e) {
+        if (e.target.closest("[data-stay]")) return;
         setMore(moreBtn.contains(e.target) && !moreOpen());
       });
       listen("pointerdown", function (e) {
@@ -1803,20 +1822,86 @@
         moreBtn.focus();
       });
     }
-    var larryDown = false;
+    var countEl = byId("blog-annot-count");
+    var openBtn = byId("blog-annot-open");
+    var checkBtn = byId("blog-annot-check");
+    var folded = false;
+    var larrySays = "";
+    function fold() {
+      if (folded || THREAD || !LARRY) return;
+      folded = true;
+      pill.classList.add("ba-one");
+      var rest = byId("blog-annot-rest");
+      sendBtn.remove();
+      countEl.remove();
+      pill.insertBefore(moreBtn, rest);
+      moreBtn.querySelector(".ba-svg").outerHTML = icon("larry");
+      moreBtn.insertAdjacentHTML(
+        "beforeend",
+        '<span id="blog-annot-larry-dot" class="ba-health" aria-hidden="true"></span>'
+      );
+      checkBtn.innerHTML =
+        '<span class="ba-health" aria-hidden="true"></span>' +
+        '<span><span id="blog-annot-larry-says"></span><small></small></span>';
+      openBtn.querySelector("span").firstChild.data = "Comments";
+      rest.appendChild(openBtn);
+      ["blog-annot-chat-toggle", "blog-annot-talk"].forEach(function (id) {
+        var b = byId(id);
+        if (!b) return;
+        b.classList.remove("ba-ico");
+        rest.appendChild(b);
+      });
+      if (TRANSPORT && !TRANSPORT.status) checkBtn.disabled = true;
+      else if (TRANSPORT) checkBtn.setAttribute("data-stay", "");
+      setDot(TRANSPORT && !TRANSPORT.status ? "untried" : "unknown");
+    }
+    var LARRY_TITLES = {
+      unknown: "Larry: checking…",
+      untried: "Larry: not tried yet",
+      idle: "Larry: idle, ready",
+      busy: "Larry: busy",
+      down: "Larry: down",
+      unreachable: "Larry: unreachable (not on the tailnet?)",
+      answered: "Larry: connected",
+      failed: "Larry: the last try failed",
+    };
+    function setDot(state, status) {
+      if (!folded) return;
+      var down = ["down", "unreachable", "failed"].indexOf(state) >= 0;
+      larrySays = LARRY_TITLES[state] || "Larry: " + state;
+      if (state === "busy" && status && status.queued)
+        larrySays += ", " + status.queued + " queued";
+      if (down && status && status.why) larrySays += " (" + status.why + ")";
+      pill.querySelectorAll(".ba-health").forEach(function (dot) {
+        dot.setAttribute(
+          "data-state",
+          down ? "down" : state === "answered" ? "idle" : state
+        );
+      });
+      byId("blog-annot-larry-says").textContent = larrySays;
+      checkBtn.querySelector("small").textContent =
+        down && !checkBtn.disabled ? "Check connection" : "";
+      paintMore();
+    }
+    var chatLeft = 0;
     function paintMore() {
       if (!moreBtn) return;
       var n = toSend().length;
-      badge.textContent = larryDown ? "!" : n;
-      badge.hidden = !larryDown && !n;
-      if (larryDown) badge.setAttribute("data-bad", "");
-      else badge.removeAttribute("data-bad");
-      moreBtn.setAttribute(
-        "aria-label",
-        "More" +
-          (n ? ", " + n + (n === 1 ? " comment" : " comments") + " not sent" : "") +
-          (larryDown ? ", can't reach Larry" : "")
-      );
+      badge.textContent = n + chatLeft;
+      badge.hidden = !(n + chatLeft);
+      var talkBtn = byId("blog-annot-talk");
+      var name = [
+        folded ? (talkBtn && !talkBtn.hidden ? "Chat and Talk" : "Chat") : "More",
+        n ? n + (n === 1 ? " comment" : " comments") + " not sent" : "",
+        chatLeft
+          ? chatLeft + (chatLeft === 1 ? " message" : " messages") + " not sent"
+          : "",
+        folded ? larrySays : "",
+      ]
+        .filter(Boolean)
+        .join(", ");
+      moreBtn.setAttribute("aria-label", name);
+      if (folded) moreBtn.title = name;
     }
     function nameOnHold(root) {
       var timer = null;
@@ -1918,7 +2003,6 @@
     });
     var sending = false;
     var underWay = Promise.resolve();
-    var sendBtn = byId("blog-annot-send");
     var labelTimer = null;
     var report = "";
     function sendLabel(text, ms) {
@@ -1937,20 +2021,22 @@
       sendBtn.querySelector(".ba-w").textContent =
         report ||
         (n ? "Send " + n + (n === 1 ? " comment" : " comments") : "Send to Larry");
-      byId("blog-annot-report").textContent = report;
+      reportEl.textContent = report;
     }
     function countNotes() {
       var n = toSend().length;
       var half = drafts().length;
       var done = OWN_WAY ? 0 : loadNotes(HANDLED_KEY).filter(onPage).length;
       if (THREAD && (n || half)) pill.hidden = false;
-      byId("blog-annot-count").textContent =
+      countEl.textContent =
         "Review (" +
         n +
         ")" +
         (half ? " · Unfinished (" + half + ")" : "") +
         (done ? " · Handled (" + done + ")" : "");
+      if (folded) openBtn.hidden = !(n || half || done);
       byId("blog-annot-more-count").textContent = [
+        folded && n ? n + " not sent" : "",
         half ? half + " unfinished" : "",
         done ? done + " handled" : "",
       ]
@@ -2410,10 +2496,12 @@
       stopWatching(changes);
     }
     on(window, "resize", drawSoon);
+    on(document, "toggle", drawSoon, true);
     on(window, "storage", function (e) {
       if (e.key === SENT_KEY && GIVEN.keepSent) sentHere = loadNotes(SENT_KEY);
       if ([BUF_KEY, SENT_KEY, HANDLED_KEY].indexOf(e.key) >= 0) refreshPill();
     });
+    fold();
     sendLabel();
     refreshPill();
     function escapeHtml(s) {
@@ -2489,15 +2577,30 @@
           r.bottom + window.scrollY - 12
         );
       });
+    function shows(el) {
+      return !el.checkVisibility || el.checkVisibility();
+    }
+    function textShows(text) {
+      var el = text.parentElement;
+      while (window.getComputedStyle(el).display === "contents")
+        el = el.parentElement;
+      return !el.matches("details:not([open])") && shows(el);
+    }
+    function shownRects(page, range) {
+      var last = page.pieces
+        .filter(function (p) {
+          return range.intersectsNode(p.node) && textShows(p.node);
+        })
+        .pop();
+      if (!last || !range.getClientRects) return [];
+      var shown = range.cloneRange();
+      if (last.node !== range.endContainer) shown.setEndAfter(last.node);
+      return shown.getClientRects();
+    }
     function locate(page, a) {
       if (!a.kind) {
         var range = findQuote(page, a);
-        return (
-          range && {
-            range: range,
-            rects: range.getClientRects ? range.getClientRects() : [],
-          }
-        );
+        return range && { range: range, rects: shownRects(page, range) };
       }
       var el = null;
       if (GIVEN.targets)
@@ -2518,7 +2621,10 @@
       return (
         el && {
           range: inside,
-          rects: el.getClientRects().length ? [el.getBoundingClientRect()] : [],
+          rects:
+            el.getClientRects().length && shows(el)
+              ? [el.getBoundingClientRect()]
+              : [],
         }
       );
     }
@@ -2886,7 +2992,7 @@
         })
         .join("\n\n");
     }
-    byId("blog-annot-open").onclick = openReview;
+    openBtn.onclick = openReview;
     function foldHtml(label, list) {
       if (!list.length) return "";
       return (
@@ -2997,6 +3103,17 @@
             })
             .join("")
         : "<li>Nothing captured yet.</li>";
+      var all =
+        folded &&
+        !sending &&
+        list.some(function (a) {
+          return !a.batch;
+        })
+          ? '<button type="button" class="blog-annot-primary" id="blog-annot-send-all">Send ' +
+            list.length +
+            (list.length === 1 ? " comment" : " comments") +
+            "</button>"
+          : "";
       showModal(
         "<b>Comments (" +
           list.length +
@@ -3013,15 +3130,23 @@
             ? '<button type="button" class="blog-annot-ghost" id="blog-annot-copy">Copy to clipboard</button>'
             : '<button type="button" class="blog-annot-primary" id="blog-annot-copy">Copy for Igor</button>') +
           (GISTS && (OWNER || lsGet(TOKEN_KEY))
-            ? '<button type="button" class="blog-annot-primary" id="blog-annot-gist">Upload to gist</button>'
+            ? '<button type="button" class="blog-annot-' +
+              (all ? "ghost" : "primary") +
+              '" id="blog-annot-gist">Upload to gist</button>'
             : "") +
           '<button type="button" class="blog-annot-ghost" id="blog-annot-close">Close</button>' +
+          all +
           "</div>" +
           '<div id="blog-annot-note"></div>'
       );
       var note = byId("blog-annot-note");
       byId("blog-annot-close").onclick = hideModal;
       wireDrafts(half);
+      if (all)
+        byId("blog-annot-send-all").onclick = function () {
+          hideModal();
+          sendToLarry();
+        };
       card.querySelectorAll("[data-retry]").forEach(function (b) {
         b.onclick = function () {
           hideModal();
@@ -3071,29 +3196,9 @@
           uploadGist(list, note);
         };
     }
-    var LARRY_TITLES = {
-      idle: "Larry: idle, ready",
-      busy: "Larry: busy",
-      down: "Larry: down",
-      unreachable: "Larry: unreachable (not on the tailnet?)",
-    };
-    function setDot(state, status) {
-      var dot = byId("blog-annot-larry-dot");
-      if (!dot) return;
-      dot.setAttribute("data-state", state === "unreachable" ? "down" : state);
-      var t = LARRY_TITLES[state] || "Larry: " + state;
-      if (state === "busy" && status && status.queued)
-        t += ", " + status.queued + " queued";
-      if (state === "down" && status && status.why)
-        t += " (" + status.why + ")";
-      dot.title = t;
-      byId("blog-annot-larry-says").textContent = t;
-      larryDown = dot.getAttribute("data-state") === "down";
-      paintMore();
-    }
     function refreshLarry() {
       if (!LARRY || !live) return Promise.resolve();
-      if (TRANSPORT) return Promise.resolve();
+      if (TRANSPORT) return askTransport();
       if (THREAD) return flushToCockpit();
       askStates();
       return fetch(LARRY + "/larry/status", { cache: "no-store" })
@@ -3110,6 +3215,31 @@
           setDot("unreachable");
           offerConnect(true);
         });
+    }
+    function askTransport() {
+      if (!TRANSPORT.status) return Promise.resolve();
+      return carried("status").then(
+        function (s) {
+          setDot(s.state || "answered", s);
+        },
+        function () {}
+      );
+    }
+    function watchLarry() {
+      refreshLarry();
+      var again = setInterval(refreshLarry, 60000);
+      undo.push(function () {
+        clearInterval(again);
+      });
+      api.refreshLarry = refreshLarry;
+    }
+    function useCockpit(origin) {
+      saveCockpit(origin);
+      LARRY = origin;
+      fold();
+      talkRender();
+      countNotes();
+      watchLarry();
     }
     function reviewBatches(list) {
       var groups = {};
@@ -3210,9 +3340,7 @@
               "Not a Cockpit address, so nothing was sent. Your notes are kept.";
             return Promise.resolve();
           }
-          saveCockpit(origin);
-          LARRY = origin;
-          talkRender();
+          useCockpit(origin);
         }
       }
       var token = null;
@@ -3602,14 +3730,7 @@
         );
       },
     };
-    if (LARRY) {
-      refreshLarry();
-      var again = setInterval(refreshLarry, 60000);
-      undo.push(function () {
-        clearInterval(again);
-      });
-      api.refreshLarry = refreshLarry;
-    }
+    if (LARRY) watchLarry();
     function pairPost(base, path, body) {
       var ctl =
         typeof AbortController === "function" ? new AbortController() : null;
@@ -3900,7 +4021,13 @@
         return result;
       });
     }
-    if (!OWN_WAY) byId("blog-annot-check").onclick = checkOpen;
+    if (checkBtn)
+      checkBtn.onclick = TRANSPORT
+        ? function () {
+            setDot("unknown");
+            askTransport();
+          }
+        : checkOpen;
     if (!TRANSPORT) api.check = checkOpen;
     function chatPage() {
       return {
@@ -4079,6 +4206,7 @@
           e.kind = "transport";
           e.refused = !!refused;
           e.detail = message;
+          setDot("failed", { why: message });
           fail(e);
         }
         var timer = setTimeout(function () {
@@ -4098,7 +4226,10 @@
           .then(
             function (out) {
               clearTimeout(timer);
-              if (out && out.ok !== false) return done(out);
+              if (out && out.ok !== false) {
+                setDot("answered");
+                return done(out);
+              }
               no(
                 (out && out.error) || "there was no answer",
                 out && !out.unknown
@@ -4651,9 +4782,7 @@
           )
         );
         if (origin) {
-          saveCockpit(origin);
-          LARRY = origin;
-          talkRender();
+          useCockpit(origin);
         }
       }
       followPage();
@@ -4750,9 +4879,11 @@
             : "";
       setWords(
         byId("blog-annot-chat-toggle"),
-        "Chat" + state,
+        folded && !chatPanel.hidden ? "Close chat" : "Chat" + state,
         !!state
       );
+      chatLeft = folded ? list.length : 0;
+      paintMore();
     }
     function chatUnsentRow(into, m) {
       var row = chatDiv(into, "bac-unsent", "Not sent");
@@ -4988,7 +5119,8 @@
       talkPart("send").disabled = talkPart("next").disabled =
         talkSending || (!rec && it.live && it.whole && it.heard && !talkTa.value.trim());
     }
-    function talkRender(state, label) {
+    var talkTold = "";
+    function talkRender(state, label, why) {
       if (!talkBtn) return;
       talkBtn.hidden = !TALK_OK || !LARRY;
       state =
@@ -5014,6 +5146,12 @@
         }[state];
       setWords(talkBtn, words, words !== "Talk");
       talkPaint();
+      if (!folded) return;
+      paintMore();
+      var tell = words === "Talk" || !talkBox.hidden ? "" : why || words;
+      if (tell === talkTold) return;
+      if (tell || report === talkTold) sendLabel(tell);
+      talkTold = tell;
     }
     function talkMime() {
       var kinds = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
@@ -5386,8 +5524,8 @@
         function (err) {
           if (ctx) ctx.close();
           talk = null;
-          talkRender("idle", "No mic");
           talkBtn.title = "Mic not available: " + ((err && err.message) || err);
+          talkRender("idle", "No mic", talkBtn.title);
           setTimeout(function () {
             talkRender();
           }, 3000);

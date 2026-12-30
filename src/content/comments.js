@@ -307,6 +307,7 @@
       window.annotateTransport = {
         send: ({ page_url, title, text, id, reply_to }) => ask({ ask: 'send', page_url, title, text, id, ...(reply_to !== undefined && { reply_to }), ...original(page_url) }),
         read: ({ page, after }) => ask({ ask: 'read', page, after }),
+        status: () => ask({ ask: 'status' }),
         talk: { open: openRecorder, send: (body) => ask({ ...body, ask: 'talk-send', ...original(body.page_url) }) },
         storage,
       };

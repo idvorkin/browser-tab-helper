@@ -55,6 +55,8 @@ export function toolRequest(message, sender, isOpen) {
   if (!sender.tab || sender.frameId !== 0 || !isOpen) return no('the comment tool is not open here');
   if (sender.tab.incognito) return no('no comments in a private window');
   const { ask } = message;
+  // Asked again and again without a press of the reader's, so nothing of the page or the message goes along.
+  if (ask === 'status') return { url: sender.url, ask: 'larry-status', what: {} };
   if (!['send', 'read', 'talk-open', 'talk-send'].includes(ask)) return no('unknown request');
   const page = pageAddress(ask === 'talk-open' ? sender.url : ask === 'read' ? message.page : message.page_url);
   if (!page || new URL(page.url).origin !== new URL(sender.url).origin) return no('that is another page');

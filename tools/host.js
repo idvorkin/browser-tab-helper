@@ -19,7 +19,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isBlocked, parseBlockList } from '../src/lib/block-list.js';
 import { COMMENT_ACTIONS, noAnswer } from '../src/lib/comments.js';
-import { readRequest, sendProblem, sendRequest, trimAnswer } from '../src/lib/page-chat.js';
+import { STATUS_REQUEST, pickStatus, readRequest, sendProblem, sendRequest, trimAnswer } from '../src/lib/page-chat.js';
 import { pickTalk, talkProblem, talkRequest } from '../src/lib/page-talk.js';
 import { writeClicks } from './click-log.js';
 import { callCockpit, configPath, readCockpit } from './cockpit.js';
@@ -185,8 +185,9 @@ async function answerExtension({ ask, page_url, page, title, text, id, reply_to,
   }
   const { sites, problem } = blockList();
   if (ask === 'page-chat-sites') return sites ? { ok: true, sites } : { ok: false, error: problem };
-  if (!['page-chat-send', 'page-chat-read', 'page-talk-send'].includes(ask)) throw new Error('unknown request');
+  if (!['page-chat-send', 'page-chat-read', 'page-talk-send', 'larry-status'].includes(ask)) throw new Error('unknown request');
   if (!sites) throw new Error(`comments are not set up: ${problem}`);
+  if (ask === 'larry-status') return pickStatus(await callCockpit(readCockpit({ path: configPath() }), STATUS_REQUEST));
   const sending = ask === 'page-chat-send';
   const talking = ask === 'page-talk-send';
   if (isBlocked(talking ? talk?.page_url : sending ? page_url : page, sites)) throw new Error('this site is on the block list, or is not a web page');

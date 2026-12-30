@@ -56,6 +56,15 @@ export function readRequest({ page: raw, after }) {
   return { path: `/page-chat?${query}` };
 }
 
+/** The GET for how the agent is. It names no page. */
+export const STATUS_REQUEST = { path: '/larry/status' };
+
+/** The part of that answer the tool's dot shows. */
+export function pickStatus({ state, why, queued }) {
+  if (!['idle', 'busy', 'down'].includes(state)) throw new Error('the chat server did not say how the agent is');
+  return { ok: true, state, ...(typeof why === 'string' && { why }), ...(Number.isInteger(queued) && { queued }) };
+}
+
 /** What is wrong with a message to send, or null. The server's own limits, said here in plain words. */
 export function sendProblem({ title, text, id, reply_to }) {
   if (typeof text !== 'string' || text.trim() === '') return 'the comment is empty';

@@ -15,7 +15,7 @@ if (!globalThis.Bun?.WebView) {
 }
 const file = (path) => readFileSync(fileURLToPath(new URL(`../../${path}`, import.meta.url)), 'utf8');
 const stub = `(()=>{const L=[];const held=JSON.parse(sessionStorage.getItem('held')||'{}');const keep=()=>sessionStorage.setItem('held',JSON.stringify(held));
-window.calls=[];window.held=held;window.answers=[];window.chrome={runtime:{id:'x',getManifest:()=>({name:'IG Web Helper'}),sendMessage:async m=>{calls.push(m);return window.reply||{ok:true,messages:m.ask==='read'?answers:[],receipts:{}}}},
+window.calls=[];window.held=held;window.answers=[];window.chrome={runtime:{id:'x',getManifest:()=>({name:'IG Web Helper'}),sendMessage:async m=>{calls.push(m);return window.reply||(m.ask==='status'?{ok:true,state:'idle'}:{ok:true,messages:m.ask==='read'?answers:[],receipts:{}})}},
 storage:{local:{get:async()=>structuredClone(held),set:async v=>{if(window.full)throw Error('quota');Object.assign(held,v);keep()},remove:async k=>{if(window.full)throw Error('quota');delete held[k];keep()}},onChanged:{addListener:f=>L.push(f),removeListener:()=>{}}}}})()`;
 const html = `<!doctype html><meta charset=utf-8><title>A title</title><body style="margin:40px"><main><p id=p style="font:20px sans-serif">The quick brown fox jumps over it.</p></main>
 <script nonce=x>window.keys=[];window.clicks=0;document.addEventListener('keydown',e=>{keys.push(e.key);if(e.key==='j')document.body.dataset.jumped=1});document.addEventListener('click',()=>clicks++);
@@ -55,7 +55,7 @@ try {
   await v.press('Escape'); await sleep(80);
   is('Escape closes the box', await text(), null);
   is('the page heard no key and no click', [await ev('keys'), await ev('clicks'), await ev('document.body.dataset.jumped ?? null')], [[], 0, null]);
-  is('nothing went out', await ev('calls.length'), 0);
+  is('nothing went out', await ev(`calls.filter(c=>c.ask!=='status').length`), 0);
   is('close', await close(), { ok: true });
   await open(); await pick(); await press('blog-annot-btn');
   is('the words after a second press', await text(), 'jot this');
@@ -66,7 +66,7 @@ try {
   for (const fake of [`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',metaKey:true,bubbles:true}))`, `document.getElementById('browser-tab-helper-comments').click()`, `['focus','online','pageshow'].forEach(t=>dispatchEvent(new Event(t)))`,
     `document.getElementById('browser-tab-helper-comments').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,composed:true}))`]) await ev(fake);
   await sleep(200);
-  is('a page\'s fake keys, clicks and events send nothing', await ev('calls.length'), 0);
+  is('a page\'s fake keys, clicks and events send nothing', await ev(`calls.filter(c=>c.ask!=='status').length`), 0);
   if (await text() === null) { await pick(); await press('blog-annot-btn'); }
   if (!(await text())) { await press('blog-annot-text'); await v.type('jot this'); }
   await ev(`window.reply={ok:false,error:'the chat server said no (HTTP 502)'}`);
@@ -79,7 +79,7 @@ try {
   is('the worker lets it through, and the host sends only this', sendRequest(passed.what).body, { page_url: `http://127.0.0.1:${srv.port}/story`, title: 'A title', text: first.text, id: first.id });
   is('its words', first.text.includes('quick brown fox') && first.text.includes('jot this'), true);
   await ev(`window.answers=[{id:'zz-12345678',who:'larry',ts:new Date().toISOString(),text:'the zebra answer'}]`);
-  await press('blog-annot-chat-toggle'); await sleep(200);
+  await press('blog-annot-more'); await press('blog-annot-chat-toggle'); await sleep(200);
   await v.type('hello'); await ev(`document.execCommand('insertText',false,'\\n\\n')`); await sleep(100);
   const sends = await ev(`calls.filter(c=>c.ask==='send').length`);
   is('pasted line breaks do not send', sends, 1);
