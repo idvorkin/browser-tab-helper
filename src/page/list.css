@@ -8,7 +8,6 @@
   --hover: #f0f0f3;
   --accent: #0a66d8;
   --selected: #dcebff;
-  --danger: #b3261e;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -21,7 +20,6 @@
     --hover: #3a3a3c;
     --accent: #5aa2ff;
     --selected: #223a5c;
-    --danger: #ff8078;
   }
 }
 
@@ -92,7 +90,6 @@ button:hover { background: var(--hover); }
 .row:hover .row-actions, .row:focus-within .row-actions { visibility: visible; }
 .row-actions button { padding: 0 8px; font-size: 12px; }
 .pill { flex: none; padding: 0 6px; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 11px; }
-.danger { color: var(--danger); }
 
 .dragging .row { cursor: grabbing; }
 .drop-line { position: fixed; z-index: 10; height: 2px; background: var(--accent); pointer-events: none; }
