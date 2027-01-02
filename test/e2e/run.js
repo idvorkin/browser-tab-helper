@@ -168,7 +168,8 @@ export class Browser {
     // Chromium can stop and restart a worker around install, and a stopped instance never answers, so each attempt
     // gets a short limit and the next one looks up the target again.
     return until('the service worker', async () => {
-      const target = [...this.targets.values()].find((info) => info.type === 'service_worker' && (!id || info.url.includes(id)));
+      // The newest: one from before a reload can stay listed.
+      const target = [...this.targets.values()].findLast((info) => info.type === 'service_worker' && (!id || info.url.includes(id)));
       if (!target) return null;
       return { id: new URL(target.url).hostname, session: await this.attach(target.targetId, 3000) };
     }, 30_000);
@@ -230,6 +231,13 @@ function startPages() {
       none: `<input type=search autocomplete=off><iframe src="${other}/front"></iframe>`,
     };
     if (pathname.startsWith('/pw-')) body = `<!doctype html><title>Page</title><p id=text>Some selectable text</p>${FIELDS[pathname.slice(4)]}`;
+    if (pathname === '/garden') {
+      body = `<!doctype html><title>Growing tomatoes</title>
+        <body style="font: 18px/1.6 Georgia, serif; max-width: 640px; margin: 60px auto"><h1>Growing tomatoes</h1>
+        <p id=text>Plant them after the last frost, when the soil is warm. Water deeply twice a week, and <a id=link href="#more">mulch the bed</a> to keep it moist.</p>
+        <p id=other>Pick them when they come away with a gentle twist.</p>
+        <p id=editor contenteditable>Notes of your own go here.</p>`;
+    }
     if (pathname.startsWith('/place')) {
       body = `<!doctype html><title>Place</title><style>body{margin:0}section{height:300px}</style>
         <h1>Guide</h1><section><h2>Setup</h2><p>first words</p></section>
@@ -1894,6 +1902,118 @@ async function main() {
     }
   });
 
+  // Source: "if I have something selected and then I click on it, it pops up the dialog to edit".
+  await check('R11 a click on the selected words opens the note box on them; other clicks, and a page with its own tool, are left alone', async () => {
+    const chat = await startChat();
+    try {
+      const tab = await open('/garden');
+      const session = await browser.page(`${base}/garden`);
+      await until('the page', () => inWorker(`return (await chrome.tabs.get(${tab})).status === 'complete'`));
+      await browser.send('Page.bringToFront', {}, session);
+      const page = (code) => browser.evalIn(session, code);
+      const there = () => page("Boolean(document.getElementById('browser-tab-helper-comments'))");
+      const box = () => inWorker(`return (await chrome.scripting.executeScript({ target: { tabId: ${tab} }, func: () => {
+        const note = window.annotateRoot?.querySelector('#blog-annot-text');
+        return note?.getClientRects().length ? note.closest('#blog-annot-card').querySelector('blockquote').textContent : null;
+      } }))[0].result`);
+      const select = (css) => page(`getSelection().selectAllChildren(document.querySelector('${css}'))`);
+      const selected = () => page('getSelection().toString()');
+      const mouse = (type, { x, y }, clickCount = 1) => browser.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount }, session);
+      const at = (css, dx = 60) => page(`(() => { const { x, y } = document.querySelector('${css}').getClientRects()[0]; return { x: x + ${dx}, y: y + 12 }; })()`);
+      const clickAt = async (spot, times = 1) => {
+        for (let n = 1; n <= times; n++) for (const type of ['mousePressed', 'mouseReleased']) await mouse(type, spot, n);
+      };
+      const escape = async () => {
+        for (const type of ['keyDown', 'keyUp']) await browser.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, session);
+        await until('the box closes', async () => (await box()) === null);
+      };
+      const shot = async (name) => {
+        if (!process.env.SHOTS) return;
+        const { data } = await browser.send('Page.captureScreenshot', { format: 'png' }, session);
+        writeFileSync(join(process.env.SHOTS, `${name}.png`), Buffer.from(data, 'base64'));
+      };
+
+      // None of these may open it. A drag ends with a click too.
+      const [from, to] = [await at('#other', 10), await at('#other', 200)];
+      await mouse('mousePressed', from);
+      await mouse('mouseMoved', to);
+      await mouse('mouseReleased', to);
+      ok((await selected()).length > 5, 'the drag selects');
+      await sleep(600); // Or the next press would count as the second of a double-click.
+      await clickAt(await at('#text'));
+      equal(await selected(), '', 'a click elsewhere only clears');
+      await sleep(600);
+      await clickAt(await at('#text'), 3);
+      ok((await selected()).includes('last frost'), 'a triple-click selects the paragraph');
+      await sleep(600);
+      await select('#text');
+      await clickAt(await at('#link', 20));
+      equal(await page('location.hash'), '#more', 'a link in the selection is followed');
+      await select('#editor');
+      await sleep(600);
+      await clickAt(await at('#editor'));
+      await sleep(700);
+      equal(await there(), false, 'no tool from any of these');
+
+      await select('#text');
+      const words = (await selected()).trim();
+      await shot('1-selected');
+      await clickAt(await at('#text'));
+      equal(await until('the box', box), words, 'the box is on all the selected words');
+      await browser.send('Input.insertText', { text: 'How deep is deeply?' }, session);
+      await sleep(300);
+      await shot('2-clicked');
+      equal(chat.messages(), [], 'nothing before Send');
+      await escape();
+
+      // The tool is there now and has a double-click of its own. Once or twice, it opens, and stays open.
+      for (const times of [1, 2]) {
+        await sleep(600);
+        await select('#other');
+        await sleep(500);
+        await clickAt(await at('#other'), times);
+        equal(await until(`the box, ${times}`, box), (await page("document.querySelector('#other').textContent")).trim());
+        await sleep(700);
+        ok(await box(), `still open after ${times}`);
+        await escape();
+      }
+
+      // A double-click where the tool is not there yet.
+      await page('location.reload()');
+      await until('the page again', async () => !(await there()) && (await page("document.readyState === 'complete'")));
+      await sleep(600);
+      await select('#other');
+      await clickAt(await at('#other'), 2);
+      equal(await until('the box after a double-click', box), 'Pick them when they come away with a gentle twist.');
+      const { text } = await chat.nextMessage(async () => {
+        await browser.send('Input.insertText', { text: 'every day?' }, session);
+        await inWorker(`await chrome.scripting.executeScript({ target: { tabId: ${tab} }, func: () => window.annotateRoot.querySelector('#blog-annot-send-one').click() })`);
+      });
+      ok(text.includes('every day?') && text.includes('gentle twist'), 'it goes where every comment goes');
+
+      // The switch.
+      await page('location.reload()');
+      await until('the page again', async () => !(await there()) && (await page("document.readyState === 'complete'")));
+      await inWorker('await chrome.storage.local.set({ settings: { ...(await chrome.storage.local.get("settings")).settings, clickToComment: false } })');
+      await sleep(600);
+      await select('#other');
+      await clickAt(await at('#other'));
+      await sleep(700);
+      equal([await there(), await selected()], [false, ''], 'switched off, a click only clears');
+      await inWorker('await chrome.storage.local.set({ settings: { ...(await chrome.storage.local.get("settings")).settings, clickToComment: true } })');
+
+      // A page with the blog's tool on it.
+      await page("document.body.insertAdjacentHTML('beforeend', '<div id=blog-annot-btn></div>')");
+      await select('#other');
+      await sleep(600);
+      await clickAt(await at('#other'));
+      await sleep(700);
+      equal(await there(), false, 'a page with its own tool keeps its own');
+    } finally {
+      chat.stop();
+    }
+  });
+
   // Source: "when I click comment nothing popped up", and the ask for a log that shows why.
   await check('R11 a press opens on a page still arriving, says why where it does not, and each is in the log without the address', async () => {
     writeFileSync(commentBlock, JSON.stringify(['work.example']));
@@ -2277,11 +2397,18 @@ async function main() {
       // The worker's first look at the files must be over, or it would take the edited one for how things were.
       await until('the files are noted', async () => { const hash = await stored(); await sleep(1000); return hash && hash === await stored(); });
       const old = hosts();
+      const openPage = await inW(`return (await chrome.tabs.create({ url: ${JSON.stringify(`${base2}/garden`)} })).id`);
+      const inPage = (code) => inW(`return (await chrome.scripting.executeScript({ target: { tabId: ${openPage} }, func: () => ${code} }))[0].result`);
+      await until('the page has the click script', () => inPage('Boolean(globalThis.browserTabHelperSelection)'));
+      await inPage("(globalThis.browserTabHelperSelection.old = 'yes')");
       ok(old.length > 0, 'a host runs');
       writeFileSync(hostPath, `${readFileSync(hostPath, 'utf8')}\n// edited\n`);
       await tick();
       await until('a new host in place of the old one', () => { const now = hosts(); return now.length > 0 && !now.some((pid) => old.includes(pid)); }, 15_000);
       await until('it answers', async () => JSON.parse((await askSocket(secondSock)).line).title !== undefined, 15_000);
+      // R11: a page that was open before the reload has a live script for clicks on selected words, not only the cut-off one.
+      await attachWorker();
+      await until('a new click script in the open page', () => inPage("Boolean(globalThis.browserTabHelperSelection) && globalThis.browserTabHelperSelection.old !== 'yes'"), 10_000);
     });
   } finally {
     await second.close();

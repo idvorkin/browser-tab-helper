@@ -160,8 +160,7 @@ Gives local tools the page in front and its selected text, without turning on th
     and send still work, and the rest say they cannot be done there. So does send where the page might ask a question or
     fall back to another service.
   - `node tools/comments.js` does the same from the command line, on the page in front.
-- The worker reads the selection only when asked, so no script is added to every page. Pages that refuse scripts answer with
-  no selection.
+- The worker reads the selection only when asked. Pages that refuse scripts answer with no selection.
 - A masked field's selection is never read: `type=password`, `autocomplete` containing `password`, or computed
   `-webkit-text-security` other than `none`.
 - Only Node installs and runs the host. Another runtime is refused: one may send requests, and so the chat's credential,
@@ -215,6 +214,16 @@ own thread. The answers show beside the page.
 - The same entry is in the page's own right-click menu. On selected text it is **Comment on “…”** instead, which opens the
   tool if it is not open and starts a comment on that text. All the limits below hold for both, and what stops them shows
   in the page and on the icon. Neither needs a new permission.
+- **A click on the selected words** starts a comment on them too, as on the blog, where it takes a double-click. Here one
+  click or two do the same.
+  - Not a click that ends a drag, makes a selection or has a key held; not on a link, button, field or editable text; not one
+    that the page uses or makes itself. Those do what they always did. So does a click beside the selection.
+  - Not on a page with its own comment tool, and not in a frame.
+  - People also click a selection to be rid of it. So where the tool may not start, such a click only clears the
+    selection, and the reason is in the log alone. A tool that fails or hangs still says so.
+  - It needs a small script in every web page. That script reads nothing until a press, tells the worker only that there
+    was such a click, and sends nothing of the page. It needs no new permission.
+  - The list page has a switch for it, on by default.
 - The same is a command with no default key, since a browser gives an extension four default keys at most and the card
   has them. Set one at `edge://extensions/shortcuts`. "A press" below is any of these.
 - The tool never comes by itself: not on a page load, not after a reload, not in another tab.
@@ -329,7 +338,7 @@ own thread. The answers show beside the page.
 - `~/Library/Logs/browser-tab-helper/comment-clicks.jsonl`, for this user only. The native host writes it. While the host is away the
   extension keeps the entries, 500 at most, and hands them over later. Handed over twice, an entry is still written once.
 - A line when a press starts, so that one that hangs leaves a trace, and one when it ends: the time, the press's number, the
-  version, the site's name, page or selection, each step with its milliseconds, how many frames were asked for a password field,
+  version, the site's name, page, selection or click, each step with its milliseconds, how many frames were asked for a password field,
   how it ended with a fixed reason, and the total.
 - Never the path, the query, the title, selected or typed words, or the browser's own error texts, which can quote the address.
   The host drops anything not on its list of fields. A private window has no site in it.

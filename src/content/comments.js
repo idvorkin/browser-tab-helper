@@ -336,6 +336,10 @@
     async comment() {
       const bubble = root?.querySelector('#blog-annot-btn');
       if (!bubble) return { ok: false, error: 'The comment tool did not start on this page.' };
+      // A double-click with the tool on: the tool has opened it at the second press.
+      if (root.querySelector('#blog-annot-text')?.getClientRects().length) return { ok: true };
+      // After a click on the selection (selection-click.js), which took it away.
+      globalThis.browserTabHelperSelection?.restore?.();
       // The tool looks at the selection after this. Only the tool gets it: it does not leave the root.
       root.dispatchEvent(new MouseEvent('mouseup'));
       for (const until = performance.now() + BUBBLE_MS; performance.now() < until;) {

@@ -444,6 +444,7 @@ function render() {
   $('total').textContent = `${state.tabs.length} in ${plural(state.windows.length, 'window')}`;
   $('ask-enabled').checked = state.settings.askEnabled;
   $('auto-reload').checked = state.settings.autoReload;
+  $('click-to-comment').checked = state.settings.clickToComment;
   $('bridge-enabled').checked = state.settings.bridgeEnabled;
   for (const button of $('lenses').children) button.classList.toggle('on', button.dataset.lens === state.lens);
 
@@ -592,6 +593,7 @@ async function saveSetting(name, value) {
 
 $('ask-enabled').addEventListener('change', (event) => saveSetting('askEnabled', event.target.checked));
 $('auto-reload').addEventListener('change', (event) => saveSetting('autoReload', event.target.checked));
+$('click-to-comment').addEventListener('change', (event) => saveSetting('clickToComment', event.target.checked));
 $('bridge-enabled').addEventListener('change', (event) => saveSetting('bridgeEnabled', event.target.checked));
 
 $('refresh').addEventListener('click', () => refresh());
