@@ -199,8 +199,7 @@ node tools/comments.js send                                # only when the user 
 `selection` is `null` when nothing is selected, on pages that refuse scripts (`chrome://`, canvas-drawn pages such as
 Google Docs), and when focus is in a masked field, whose selection is never read: `type=password`, `autocomplete`
 containing `password`, or computed `-webkit-text-security` other than `none`. A field masked with CSS for some other
-reason therefore answers `null` too, which is the safe way to be wrong. The selection is read only when asked, so no
-script is added to every page.
+reason therefore answers `null` too, which is the safe way to be wrong. The selection is read only when asked.
 
 **When the socket is missing**, the host is not installed or Edge is not running. Callers should fall back to
 AppleScript for the title and URL, and say to run `node tools/host.js install`.
@@ -208,7 +207,7 @@ AppleScript for the title and URL, and say to run `node tools/host.js install`.
 ## Comment on any page
 
 Right-click the page, or the toolbar icon, and choose **Comment on this page**. Or highlight words, right-click them and
-choose **Comment on “…”** to start with those. Highlight words, write, press **Send**, and the comment
+choose **Comment on “…”** to start with those. Or highlight words and click on them. Write, press **Send**, and the comment
 goes to your agent's chat, on that page's own thread. The tool is one icon in the corner. Its dot says how the agent is: green is idle, amber busy,
 red down or not reached. Press it for **Chat**, with the answers, one card per question, and **Talk**. Choose the entry again to
 take the tool away; what you typed is kept. **Talk** records what you say while you point at things in the page, and **Send**
@@ -216,6 +215,10 @@ sends it. The first time, a tab asks for the microphone: it is for the extension
 
 It needs the native host (above), on a Mac where the `larry` command is set up. The host reads the chat's address and
 credential from that command's settings at each request, and gives them to nobody.
+
+A click on highlighted words counts only as a plain one: not on a link, button or field, not in text you can edit, and not on a
+page with its own comment tool. Where the tool may not start, such a click just clears the selection and says nothing. Switch
+it off at the bottom of the list page.
 
 It starts only when you choose it, so it needs no block list. To keep it off some sites whatever you press, name them in
 `~/Library/Application Support/browser-tab-helper/comment-block.json`, which is not in this repo. Each name covers its

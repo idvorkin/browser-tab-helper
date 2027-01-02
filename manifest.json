@@ -66,6 +66,11 @@
       "matches": ["https://docs.google.com/*"],
       "js": ["src/content/docs-tab.js"],
       "run_at": "document_idle"
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["src/content/selection-click.js"],
+      "run_at": "document_idle"
     }
   ]
 }

@@ -18,7 +18,7 @@ const FIELDS = {
   event: oneOf(['start', 'end']),
   version: matching(/^[\d.]{1,23}$/),
   site: matching(/^[a-z0-9._-]{1,253}$|^\[[0-9a-f:.]{2,45}\]$/),
-  from: oneOf(['page', 'selection']),
+  from: oneOf(['page', 'selection', 'click']),
   result: oneOf(CLICK_RESULTS),
   reason: oneOf(CLICK_REASONS),
   ms: isCount,

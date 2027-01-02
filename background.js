@@ -451,7 +451,7 @@ const saidNo = (out, reason) => refused(out?.reason ?? reason, out?.error ?? 'Th
  * Puts the tool into the page, or takes it away. With `onSelection` it stays, and a comment starts on the text selected
  * there. How it ended: { result, reason, text }, the text being what to say. Each `step` has a limit.
  */
-async function toggleComments(tab, onSelection, { step, frames: noteFrames }) {
+async function toggleComments(tab, onSelection, { step, frames: noteFrames, quiet }) {
   const problem = pressProblem(tab);
   if (problem) return refused(problem.reason, problem.text);
 
@@ -490,7 +490,7 @@ async function toggleComments(tab, onSelection, { step, frames: noteFrames }) {
   if (sites.slow) return { result: 'timed-out', reason: 'helper-silent', text: tooSlowLine('sites', SITES_STEP_MS) };
   if (!sites.ok) {
     await chrome.storage.session.set({ commentSetup: sites.error });
-    await openList();
+    if (!quiet) await openList();
     return { result: 'refused', reason: sites.sent ? 'helper-silent' : sites.error === HOST_ABSENT ? 'helper-missing' : 'broken-block-list' };
   }
   await chrome.storage.session.remove(['commentSetup', 'commentNote']);
@@ -585,8 +585,8 @@ function handOver() {
 }
 
 /** One press in the log: a line now, so that one that hangs leaves a trace too, and one at `end`. Never in its way. */
-function logPress(tab, onSelection) {
-  const about = { version: chrome.runtime.getManifest().version, site: clickSite(tab), from: onSelection ? 'selection' : 'page' };
+function logPress(tab, from) {
+  const about = { version: chrome.runtime.getManifest().version, site: clickSite(tab), from };
   const write = (entry) => {
     const added = changeLog((log) => {
       const click = entry.click ?? log.next++;
@@ -602,15 +602,20 @@ function logPress(tab, onSelection) {
 
 /** { tab id: what to say to another press meanwhile } */
 const pressing = new Map();
-async function pressComments(clicked, onSelection = false) {
+/**
+ * `from` is 'page', or 'selection' to start on the selected text, or 'click' for a click on that text. People also click a
+ * selection to be rid of it, so where a click may not open the tool, nothing is said over the page. The log has it.
+ */
+async function pressComments(clicked, from = 'page') {
   // The browser names no tab, or one numbered -1, for a press inside a viewer or a side panel.
   const tab = clicked?.id >= 0 ? clicked : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
   if (!tab) return;
-  const log = logPress(tab, onSelection);
+  const quiet = from === 'click';
+  const log = logPress(tab, from);
   const busy = pressing.get(tab.id);
   if (busy) {
     log.end({ result: 'repeated', ms: 0 });
-    await say(tab.id, busy(), true);
+    if (!quiet) await say(tab.id, busy(), true);
     return;
   }
 
@@ -627,6 +632,7 @@ async function pressComments(clicked, onSelection = false) {
     say(tab.id, waiting(), true);
   }, SLOW_MS);
   const press = {
+    quiet,
     async step(name, work, limitMs = STEP_MS) {
       const entry = { step: name, ms: 0 };
       const started = performance.now();
@@ -646,7 +652,7 @@ async function pressComments(clicked, onSelection = false) {
 
   let ended;
   try {
-    ended = await toggleComments(tab, onSelection, press);
+    ended = await toggleComments(tab, from !== 'page', press);
   } catch (error) {
     // The browser's own words quote the page's address, so they go nowhere.
     ended = error instanceof TimedOut
@@ -657,7 +663,7 @@ async function pressComments(clicked, onSelection = false) {
   pressing.delete(tab.id);
   const { text, ...how } = ended;
   log.end({ ...how, steps, frames, ms: since(began) });
-  if (text) await sayLast(tab.id, text).catch(() => {});
+  if (text && !(quiet && ended.result === 'refused')) await sayLast(tab.id, text).catch(() => {});
   else unsay(tab.id);
 }
 
@@ -751,7 +757,7 @@ async function endMarkers() {
 
 chrome.contextMenus.onClicked.addListener(({ menuItemId }, tab) => {
   if (menuItemId === COMMENT_PAGE) pressComments(tab);
-  if (menuItemId === COMMENT_SELECTION) pressComments(tab, true);
+  if (menuItemId === COMMENT_SELECTION) pressComments(tab, 'selection');
 });
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
@@ -779,6 +785,10 @@ async function currentLayout() {
 
 const MESSAGE_HANDLERS = {
   'page-comment': (message, sender) => pageComment(message, sender),
+  // Not waited for: the page needs no answer.
+  'selection-click': async (_, sender) => {
+    if (sender.frameId === 0 && (await getSettings()).clickToComment) pressComments(sender.tab, 'click');
+  },
   'card-action': (message, sender) => runCardAction(message.action, sender.tab?.id),
   'doc-tab': async ({ url, name }) => {
     const { docTabs } = await chrome.storage.local.get('docTabs');
@@ -1098,6 +1108,9 @@ chrome.runtime.onInstalled.addListener(async () => {
   await chrome.contextMenus.removeAll();
   chrome.contextMenus.create({ id: COMMENT_PAGE, title: 'Comment on this page', contexts: ['action', 'page'] });
   chrome.contextMenus.create({ id: COMMENT_SELECTION, title: 'Comment on “%s”', contexts: ['selection'] });
+  // The browser puts it only into pages that load from now on. Those open already would lose the click at every update.
+  const tabs = await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'], discarded: false });
+  for (const { id } of tabs) chrome.scripting.executeScript({ target: { tabId: id }, files: ['src/content/selection-click.js'] }).catch(() => {});
 });
 
 async function start() {
